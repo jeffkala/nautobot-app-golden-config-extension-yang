@@ -22,6 +22,13 @@ urlpatterns = [
     path(
         "docs/", RedirectView.as_view(url=static("nautobot_golden_config_extension_yang/docs/index.html")), name="docs"
     ),
+    path("software-versions/<uuid:pk>/yang/", views.SoftwareVersionYangView.as_view(), name="softwareversion_yang"),
+    path(
+        "schema-sets/<uuid:pk>/upgrade-impact/",
+        views.SchemaSetUpgradeImpactView.as_view(),
+        name="schemaset_upgrade_impact",
+    ),
+    path("module-adoptions/set-status/", views.ModuleAdoptionStatusView.as_view(), name="moduleadoption_set_status"),
 ]
 
 urlpatterns += router.urls

@@ -1,7 +1,21 @@
 """Views for nautobot_golden_config_extension_yang."""
 
-from nautobot.apps.ui import ObjectDetailContent, ObjectFieldsPanel, ObjectsTablePanel, ObjectTextPanel, SectionChoices
+from django.contrib import messages
+from django.db import transaction
+from django.shortcuts import get_object_or_404, redirect
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.generic import View
+from django_tables2 import RequestConfig
+from nautobot.apps.ui import (
+    DistinctViewTab,
+    ObjectDetailContent,
+    ObjectFieldsPanel,
+    ObjectsTablePanel,
+    ObjectTextPanel,
+    SectionChoices,
+)
 from nautobot.apps.views import (
+    EnhancedPaginator,
     NautobotUIViewSet,
     ObjectBulkDestroyViewMixin,
     ObjectChangeLogViewMixin,
@@ -9,10 +23,21 @@ from nautobot.apps.views import (
     ObjectDetailViewMixin,
     ObjectListViewMixin,
     ObjectNotesViewMixin,
+    ObjectView,
+    get_paginate_count,
 )
+from nautobot.core.views.mixins import ObjectPermissionRequiredMixin
+from nautobot.dcim.models import SoftwareVersion
+from nautobot.dcim.views import SoftwareVersionUIViewSet
+from yang_adapters import schema
 
-from nautobot_golden_config_extension_yang import filters, forms, models, tables
+from nautobot_golden_config_extension_yang import choices, filters, forms, models, tables
 from nautobot_golden_config_extension_yang.api import serializers
+from nautobot_golden_config_extension_yang.reports import upgrade_impact
+from nautobot_golden_config_extension_yang.schema_index import path_tree, schema_index
+
+# Paths matched by a search are listed flat; beyond this many, the search should be narrowed.
+MAX_SEARCH_RESULTS = 500
 
 
 class DiscoveredObjectViewSet(  # pylint: disable=abstract-method  # no edit mixin, so no form processing
@@ -104,6 +129,14 @@ class SchemaSetUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-a
                 table_filter="schema_set",
                 exclude_columns=["schema_set"],
                 select_related_fields=["module"],
+            ),
+        ],
+        extra_tabs=[
+            DistinctViewTab(
+                weight=1000,
+                tab_id="upgrade_impact",
+                label="Upgrade Impact",
+                url_name="plugins:nautobot_golden_config_extension_yang:schemaset_upgrade_impact",
             ),
         ],
     )
@@ -209,3 +242,140 @@ class YangPlatformSettingUIViewSet(NautobotUIViewSet):  # pylint: disable=too-ma
     object_detail_content = ObjectDetailContent(
         panels=[ObjectFieldsPanel(weight=100, section=SectionChoices.LEFT_HALF, fields="__all__")],
     )
+
+
+class SoftwareVersionYangView(ObjectView):
+    """The YANG tab of a Software Version: bound SchemaSets, module adoption and the path tree (SPEC 6.2)."""
+
+    queryset = SoftwareVersion.objects.all()
+    template_name = "nautobot_golden_config_extension_yang/softwareversion_yang.html"
+
+    def get_extra_context(self, request, instance):
+        """Bindings, the selected SchemaSet's adoptions, and paths of its adopted modules or a path search."""
+        context = super().get_extra_context(request, instance)
+        bindings = list(
+            models.SchemaBinding.objects.restrict(request.user, "view")
+            .filter(software_version=instance)
+            .select_related("schema_set", "device_type")
+            .order_by("protocol", "device_type")
+        )
+        selected = next((b.schema_set for b in bindings if str(b.schema_set_id) == request.GET.get("schema_set")), None)
+        if selected is None and bindings:
+            selected = bindings[0].schema_set
+        context.update(
+            {
+                "active_tab": "yang",
+                "object_detail_content": SoftwareVersionUIViewSet.object_detail_content,
+                "verbose_name": SoftwareVersion._meta.verbose_name,
+                "bindings": bindings,
+                "selected": selected,
+                "module_search": request.GET.get("q", "").strip(),
+                "path_search": request.GET.get("path", "").strip(),
+            }
+        )
+        if selected is None:
+            return context
+
+        adoptions = (
+            models.ModuleAdoption.objects.restrict(request.user, "view")
+            .filter(schema_set=selected)
+            .select_related("module", "adopted_by", "schema_set")
+        )
+        if context["module_search"]:
+            adoptions = adoptions.filter(module__name__icontains=context["module_search"])
+        table = tables.ModuleAdoptionTable(adoptions, user=request.user, exclude=["schema_set"])
+        paginate = {"paginator_class": EnhancedPaginator, "per_page": get_paginate_count(request)}
+        RequestConfig(request, paginate).configure(table)
+        context["adoption_table"] = table
+        context["adoption_statuses"] = choices.AdoptionStatusChoices
+
+        adopted = list(
+            selected.adoptions.filter(status=choices.AdoptionStatusChoices.ADOPTED).values_list(
+                "module__name", flat=True
+            )
+        )
+        context["adopted_modules"] = adopted
+        if context["path_search"]:
+            index = schema_index(selected)
+            matches = sorted(path for path in index if context["path_search"] in path)
+            context["path_matches"] = [index[path] for path in matches[:MAX_SEARCH_RESULTS]]
+            context["path_match_count"] = len(matches)
+        elif adopted:
+            index = schema_index(selected)
+            paths = {}
+            for name in adopted:
+                paths.update(schema.module_paths(index, name))
+            context["path_tree"] = path_tree(paths)
+        context["compare_targets"] = (
+            models.SchemaSet.objects.restrict(request.user, "view")
+            .filter(protocol=selected.protocol, bindings__software_version__platform=instance.platform)
+            .exclude(pk=selected.pk)
+            .distinct()
+            .prefetch_related("bindings__software_version")
+        )
+        return context
+
+
+class ModuleAdoptionStatusView(ObjectPermissionRequiredMixin, View):
+    """Set the status of selected module adoptions, recording who set it (bulk adopt and ignore)."""
+
+    queryset = models.ModuleAdoption.objects.all()
+
+    def get_required_permission(self):
+        """Changing an adoption's status needs the change permission."""
+        return "nautobot_golden_config_extension_yang.change_moduleadoption"
+
+    def post(self, request):
+        """Apply `status` to the adoptions in `pk`, then return to `return_url`."""
+        status = request.POST.get("status")
+        return_url = request.POST.get("return_url", "")
+        if not url_has_allowed_host_and_scheme(return_url, allowed_hosts={request.get_host()}):
+            return_url = "/"
+        if status not in choices.AdoptionStatusChoices.values():
+            messages.error(request, "Choose a valid status.")
+            return redirect(return_url)
+        adoptions = self.queryset.filter(pk__in=request.POST.getlist("pk"))
+        with transaction.atomic():
+            for adoption in adoptions:
+                if adoption.status != status:
+                    adoption.status = status
+                    adoption.adopted_by = request.user
+                    adoption.validated_save()
+        messages.success(
+            request, f"Set {len(adoptions)} module(s) to {choices.AdoptionStatusChoices.as_dict()[status]}."
+        )
+        return redirect(return_url)
+
+
+class SchemaSetUpgradeImpactView(ObjectView):
+    """Compare a SchemaSet with another one of the same platform and protocol (upgrade impact report)."""
+
+    queryset = models.SchemaSet.objects.all()
+    template_name = "nautobot_golden_config_extension_yang/schemaset_upgrade_impact.html"
+
+    def get_extra_context(self, request, instance):
+        """The target choices and, when a target is chosen, the impact report."""
+        context = super().get_extra_context(request, instance)
+        platforms = instance.bindings.values_list("software_version__platform", flat=True)
+        targets = (
+            models.SchemaSet.objects.restrict(request.user, "view")
+            .filter(protocol=instance.protocol, bindings__software_version__platform__in=platforms)
+            .exclude(pk=instance.pk)
+            .distinct()
+            .prefetch_related("bindings__software_version")
+        )
+        context.update(
+            {
+                "active_tab": "upgrade_impact",
+                "object_detail_content": SchemaSetUIViewSet.object_detail_content,
+                "verbose_name": models.SchemaSet._meta.verbose_name,
+                "targets": targets,
+            }
+        )
+        target_pk = request.GET.get("target")
+        if target_pk:
+            target = get_object_or_404(targets, pk=target_pk)
+            binding = instance.bindings.select_related("software_version__platform").first()
+            if binding is not None:
+                context["impact"] = upgrade_impact(instance, target, binding.software_version.platform.network_driver)
+        return context

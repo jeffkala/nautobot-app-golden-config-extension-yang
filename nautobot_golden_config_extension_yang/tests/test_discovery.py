@@ -2,15 +2,13 @@
 
 from unittest import mock
 
-from django.contrib.contenttypes.models import ContentType
 from nautobot.apps.testing import TestCase
-from nautobot.dcim.models import Device, DeviceType, Location, LocationType, Manufacturer, Platform, SoftwareVersion
-from nautobot.extras.models import Role, Status
-from nautobot.ipam.models import IPAddress, Namespace, Prefix
+from nautobot.dcim.models import Device
 from yang_adapters.adapters.base import DiscoveredModule, DiscoveredModules
 
 from nautobot_golden_config_extension_yang import choices, models
 from nautobot_golden_config_extension_yang.discovery import SchemaDiscovery, representative_devices
+from nautobot_golden_config_extension_yang.tests import fixtures
 
 TYPES = """module lab-types { yang-version 1.1; namespace "urn:lab:types"; prefix t; revision 2024-01-01;
   typedef name { type string { length "1..64"; } } }"""
@@ -78,35 +76,7 @@ class SchemaDiscoveryTest(TestCase):
 
     @classmethod
     def setUpTestData(cls):
-        status = Status.objects.get_for_model(Device).first()
-        location_type = LocationType.objects.create(name="Lab Site")
-        location_type.content_types.add(ContentType.objects.get_for_model(Device))
-        location = Location.objects.create(name="Lab", location_type=location_type, status=status)
-        manufacturer = Manufacturer.objects.create(name="Lab Vendor")
-        device_type = DeviceType.objects.create(manufacturer=manufacturer, model="Lab Router")
-        role = Role.objects.create(name="Lab Role")
-        role.content_types.add(ContentType.objects.get_for_model(Device))
-        cls.platform = Platform.objects.create(name="Lab OS", manufacturer=manufacturer, network_driver="lab_os")
-        namespace = Namespace.objects.get(name="Global")
-        Prefix.objects.create(prefix="192.0.2.0/24", namespace=namespace, status=status)
-        cls.devices = {}
-        for index, version in enumerate(("1.0", "2.0", "2.0")):
-            software_version, _ = SoftwareVersion.objects.get_or_create(
-                platform=cls.platform, version=version, defaults={"status": status}
-            )
-            device = Device.objects.create(
-                name=f"lab{index}",
-                location=location,
-                device_type=device_type,
-                role=role,
-                status=status,
-                platform=cls.platform,
-                software_version=software_version,
-            )
-            address = IPAddress.objects.create(address=f"192.0.2.{index + 1}/24", namespace=namespace, status=status)
-            device.primary_ip4 = address
-            device.save()
-            cls.devices[index] = device
+        cls.platform, cls.devices = fixtures.create_lab_devices()
 
     @staticmethod
     def sources(system=SYSTEM_V1):

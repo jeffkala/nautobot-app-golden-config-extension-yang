@@ -385,3 +385,20 @@ In-scope modules are those named in catalog paths, plus their deviation modules 
 - The platform default protocol is the most preferred protocol that worked (gNMI, NETCONF, RESTCONF), unless a user set it.
 
 **Consequences:** Discovering both lab releases takes about 28 seconds per device. Run against the lab, discovery flagged three OpenConfig modules whose source differs between SR Linux 25.10.5 and 26.7.2 under the same revision date, among them `openconfig-mpls@2024-06-19`, where 26.7.2 adds `presence "presence"; // SRL deviation` to a container in place.
+
+## ADR-0029: YANG tab, verification probes, upgrade impact and pre-flight
+**Status:** Accepted
+
+**Context:** SPEC 6.2 and 6.3 add review and validation on top of discovery. SPEC 5 says path indexes are not stored.
+
+**Decision:**
+
+- The path index of a SchemaSet is compiled from stored sources on demand and cached in the Django cache under the SchemaSet fingerprint for a day. The fingerprint changes when a module or source changes, so a cached index is never stale.
+- The YANG tab is a `DistinctViewTab` on Software Version, the way Golden Config adds its compliance tab to Device. Bulk adopt and ignore post to one view that needs `change_moduleadoption`, restricts the adoptions to those the user may change, and sets `adopted_by` only on a status change, as the edit form and API do.
+- A verification probe is one configuration Get per tracked path. A reply with no update, an empty value or an empty `<data>` element is **empty**; this matches what SR Linux returns for an unset path over gNMI and NETCONF. A failed Get is **error** for that path only; a failed connection marks every path **error**.
+- The upgrade impact report compares the two SchemaSets' indexes below the catalog paths with `schema.compare`, the same comparison carry-forward uses. Rules are affected when their canonical path is above or below a changed path.
+- Pre-flight validates each top-level member of the intended data separately, so one module's errors do not hide another's, and members of modules outside the SchemaSet are reported as out of scope instead of failing. It validates against the binding for the platform's default protocol.
+- Device XML replies are parsed by one hardened lxml parser in `yang_adapters.xmlsafe` (no entity resolution, no network).
+
+**Consequences:** The first view of a SchemaSet's paths compiles its modules (about one second for the SR Linux catalog scope); later views use the cache. Pre-flight cannot check constraints that need the whole configuration, because intended data usually covers part of it.
+

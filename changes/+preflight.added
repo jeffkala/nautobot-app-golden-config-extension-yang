@@ -1,0 +1,1 @@
+Added the Pre-flight YANG Intended Data job, which validates Golden Config intended data against a target software version's schema.

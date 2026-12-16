@@ -1,0 +1,125 @@
+{% extends "generic/object_retrieve.html" %}
+{% load helpers %}
+{% load render_table from django_tables2 %}
+
+{% block title %}{{ object }} - YANG{% endblock title %}
+
+{% block content %}
+    <div class="card mb-3">
+        <div class="card-header"><strong>Schema Sets</strong></div>
+        {% if bindings %}
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th>Protocol</th>
+                        <th>Device Type</th>
+                        <th>Schema Set</th>
+                        <th>Compile Status</th>
+                        <th>Tracked Paths</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for binding in bindings %}
+                        <tr{% if binding.schema_set == selected %} class="table-active"{% endif %}>
+                            <td>{{ binding.get_protocol_display }}</td>
+                            <td>{{ binding.device_type|hyperlinked_object }}</td>
+                            <td>{{ binding.schema_set|hyperlinked_object }}</td>
+                            <td>{{ binding.schema_set.get_compile_status_display }}</td>
+                            <td>{{ binding.schema_set.tracked_paths.count }}</td>
+                            <td class="text-end">
+                                <a class="btn btn-sm btn-outline-secondary" href="?tab=yang&amp;schema_set={{ binding.schema_set.pk }}">Show Modules</a>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <div class="card-body text-muted">
+                No schema sets are bound to this version yet. Run the <em>Discover YANG Schemas</em> job for it.
+            </div>
+        {% endif %}
+    </div>
+
+    {% if selected %}
+        <div class="card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong>Modules in {{ selected }}</strong>
+                <form method="get" class="d-flex gap-2">
+                    <input type="hidden" name="tab" value="yang">
+                    <input type="hidden" name="schema_set" value="{{ selected.pk }}">
+                    <input type="search" name="q" value="{{ module_search }}" class="form-control form-control-sm" placeholder="Module name" aria-label="Search modules">
+                    <button type="submit" class="btn btn-sm btn-primary">Search</button>
+                </form>
+            </div>
+            <form method="post" action="{% url 'plugins:nautobot_golden_config_extension_yang:moduleadoption_set_status' %}">
+                {% csrf_token %}
+                <input type="hidden" name="return_url" value="{{ request.get_full_path }}">
+                {% render_table adoption_table 'inc/table.html' %}
+                <div class="card-footer d-flex justify-content-between align-items-center">
+                    <div class="btn-group">
+                        <button type="submit" name="status" value="{{ adoption_statuses.ADOPTED }}" class="btn btn-sm btn-success">Adopt Selected</button>
+                        <button type="submit" name="status" value="{{ adoption_statuses.IGNORED }}" class="btn btn-sm btn-secondary">Ignore Selected</button>
+                    </div>
+                    {% include "inc/paginator.html" with paginator=adoption_table.paginator page=adoption_table.page %}
+                </div>
+            </form>
+        </div>
+
+        <div class="card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong>Paths</strong>
+                <form method="get" class="d-flex gap-2">
+                    <input type="hidden" name="tab" value="yang">
+                    <input type="hidden" name="schema_set" value="{{ selected.pk }}">
+                    <input type="search" name="path" value="{{ path_search }}" class="form-control form-control-sm" placeholder="Path contains" aria-label="Search paths">
+                    <button type="submit" class="btn btn-sm btn-primary">Search</button>
+                </form>
+            </div>
+            <div class="card-body">
+                {% if path_search %}
+                    <p class="text-muted">
+                        {{ path_match_count }} path{{ path_match_count|pluralize }} contain <code>{{ path_search }}</code>{% if path_match_count > path_matches|length %}; showing the first {{ path_matches|length }}{% endif %}.
+                    </p>
+                    <table class="table table-sm table-hover">
+                        <thead><tr><th>Path</th><th>Kind</th><th>Type</th><th>Config</th></tr></thead>
+                        <tbody>
+                            {% for info in path_matches %}
+                                <tr>
+                                    <td><code>{{ info.path }}</code></td>
+                                    <td>{{ info.kind }}</td>
+                                    <td>{{ info.type|placeholder }}</td>
+                                    <td>{{ info.config|render_boolean }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                {% elif path_tree %}
+                    <p class="text-muted">Paths of the adopted modules: {{ adopted_modules|join:", " }}.</p>
+                    {% include "nautobot_golden_config_extension_yang/inc/path_tree.html" with nodes=path_tree %}
+                {% else %}
+                    <p class="text-muted mb-0">Adopt modules to browse their paths here, or search all paths of this schema set.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card mb-3">
+            <div class="card-header"><strong>Upgrade Impact</strong></div>
+            <div class="card-body">
+                {% if compare_targets %}
+                    <p>Compare {{ selected|hyperlinked_object }} with another version of this platform:</p>
+                    <ul class="mb-0">
+                        {% for target in compare_targets %}
+                            <li>
+                                <a href="{% url 'plugins:nautobot_golden_config_extension_yang:schemaset_upgrade_impact' pk=selected.pk %}?tab=upgrade_impact&amp;target={{ target.pk }}">{{ target }}</a>
+                                ({% for binding in target.bindings.all %}{{ binding.software_version.version }}{% if not forloop.last %}, {% endif %}{% endfor %})
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="text-muted mb-0">No other version of this platform has a schema set for this protocol yet.</p>
+                {% endif %}
+            </div>
+        </div>
+    {% endif %}
+{% endblock content %}

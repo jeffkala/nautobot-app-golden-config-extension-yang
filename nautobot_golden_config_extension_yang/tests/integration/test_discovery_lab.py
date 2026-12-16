@@ -20,6 +20,25 @@ NODES = {"srl1": ("172.24.24.11/24", PREVIOUS), "srl2": ("172.24.24.12/24", CURR
 NTP_KEYS = "openconfig-system:system/ntp/ntp-keys"
 
 
+def lab_secrets_group():
+    """A Secrets Group reading the lab credentials from environment variables."""
+    secrets_group = SecretsGroup.objects.create(name="YANG Lab Credentials")
+    for secret_type, variable in (
+        (SecretsGroupSecretTypeChoices.TYPE_USERNAME, "NAUTOBOT_YANG_LAB_USERNAME"),
+        (SecretsGroupSecretTypeChoices.TYPE_PASSWORD, "NAUTOBOT_YANG_LAB_PASSWORD"),
+    ):
+        secret = Secret.objects.create(
+            name=variable, provider="environment-variable", parameters={"variable": variable}
+        )
+        SecretsGroupAssociation.objects.create(
+            secrets_group=secrets_group,
+            secret=secret,
+            secret_type=secret_type,
+            access_type=SecretsGroupAccessTypeChoices.TYPE_GENERIC,
+        )
+    return secrets_group
+
+
 @unittest.skipUnless(os.getenv("GC_EXTENSION_YANG_LAB") == "1", "Set GC_EXTENSION_YANG_LAB=1 to run lab tests.")
 class DiscoverSchemasLabTest(TransactionTestCase):
     """Discover both lab releases over NETCONF and gNMI through the job."""
@@ -38,20 +57,7 @@ class DiscoverSchemasLabTest(TransactionTestCase):
         self.platform = Platform.objects.create(
             name="Nokia SR Linux", manufacturer=manufacturer, network_driver="nokia_srl"
         )
-        secrets_group = SecretsGroup.objects.create(name="YANG Lab Credentials")
-        for secret_type, variable in (
-            (SecretsGroupSecretTypeChoices.TYPE_USERNAME, "NAUTOBOT_YANG_LAB_USERNAME"),
-            (SecretsGroupSecretTypeChoices.TYPE_PASSWORD, "NAUTOBOT_YANG_LAB_PASSWORD"),
-        ):
-            secret = Secret.objects.create(
-                name=variable, provider="environment-variable", parameters={"variable": variable}
-            )
-            SecretsGroupAssociation.objects.create(
-                secrets_group=secrets_group,
-                secret=secret,
-                secret_type=secret_type,
-                access_type=SecretsGroupAccessTypeChoices.TYPE_GENERIC,
-            )
+        secrets_group = lab_secrets_group()
         namespace = Namespace.objects.get(name="Global")
         Prefix.objects.create(prefix="172.24.24.0/24", namespace=namespace, status=active)
         self.versions = {}
@@ -77,6 +83,7 @@ class DiscoverSchemasLabTest(TransactionTestCase):
         self.job.save()
 
     def run_discovery(self):
+        """Run the discovery job for both releases."""
         result = run_job_for_testing(
             self.job, job_kwargs={"software_versions": [v.pk for v in self.versions.values()], "force": False}
         )
@@ -84,6 +91,7 @@ class DiscoverSchemasLabTest(TransactionTestCase):
         return result
 
     def binding(self, version, protocol):
+        """The binding of `version` for `protocol`."""
         return models.SchemaBinding.objects.get(software_version=self.versions[version], protocol=protocol)
 
     def test_discovers_both_releases_over_both_protocols(self):
@@ -104,6 +112,22 @@ class DiscoverSchemasLabTest(TransactionTestCase):
             "openconfig-mpls@2024-06-19: same revision as a stored module, different source",
             self.binding(CURRENT, choices.ProtocolChoices.NETCONF).schema_set.compile_log,
         )
+
+        # Probes read each tracked path: the lab sets a login banner and buffered logging, but no NTP keys.
+        verify = Job.objects.get(job_class_name="VerifyTrackedPaths")
+        verify.enabled = True
+        verify.save()
+        result = run_job_for_testing(verify, job_kwargs={"software_versions": [self.versions[CURRENT].pk]})
+        self.assertEqual(result.status, JobResultStatusChoices.STATUS_SUCCESS, result.traceback)
+        for protocol in (choices.ProtocolChoices.NETCONF, choices.ProtocolChoices.GNMI):
+            with self.subTest(probe=protocol):
+                statuses = dict(
+                    self.binding(CURRENT, protocol).schema_set.tracked_paths.values_list("canonical_path", "status")
+                )
+                self.assertEqual(statuses["openconfig-system:system/config/login-banner"], "verified")
+                self.assertEqual(statuses["srl_nokia-system:system/srl_nokia-logging:logging/buffer"], "verified")
+                self.assertEqual(statuses[NTP_KEYS], "empty")
+                self.assertNotIn("error", statuses.values())
 
         # A second run finds both releases unchanged and creates nothing.
         schema_sets = set(models.SchemaSet.objects.values_list("pk", flat=True))

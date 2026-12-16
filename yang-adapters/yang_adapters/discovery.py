@@ -3,16 +3,12 @@
 import hashlib
 import json
 
-from lxml import etree
-
+from yang_adapters import xmlsafe
 from yang_adapters.adapters.base import DiscoveredModule, DiscoveredModules
 from yang_adapters.constants import YANG_LIBRARY_NS
 
 RUNNING_DATASTORE = "running"
 _NS = {"yl": YANG_LIBRARY_NS}
-
-# Device responses are parsed with entity resolution and network access disabled.
-_PARSER = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True, remove_blank_text=True)
 
 
 def parse_gnmi_capabilities(capabilities: dict) -> DiscoveredModules:
@@ -56,7 +52,7 @@ def _module(element, import_only: bool) -> DiscoveredModule:
 
 def parse_yang_library(xml: str | bytes, capabilities: list[str] | None = None) -> DiscoveredModules:
     """Build `DiscoveredModules` for the running datastore from an RFC 8525 `/yang-library` reply."""
-    root = etree.fromstring(xml.encode() if isinstance(xml, str) else xml, parser=_PARSER)  # noqa: S320
+    root = xmlsafe.fromstring(xml)
     library = root if root.tag == f"{{{YANG_LIBRARY_NS}}}yang-library" else root.find(".//yl:yang-library", _NS)
     if library is None:
         raise ValueError("No ietf-yang-library `yang-library` container in the reply.")

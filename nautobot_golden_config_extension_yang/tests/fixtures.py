@@ -1,8 +1,9 @@
 """Create fixtures for tests."""
 
 from django.contrib.contenttypes.models import ContentType
-from nautobot.dcim.models import DeviceType, Manufacturer, Platform, SoftwareVersion
-from nautobot.extras.models import Status
+from nautobot.dcim.models import Device, DeviceType, Location, LocationType, Manufacturer, Platform, SoftwareVersion
+from nautobot.extras.models import Role, Status
+from nautobot.ipam.models import IPAddress, Namespace, Prefix
 from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
 from nautobot_golden_config.models import ComplianceFeature, ComplianceRule
 
@@ -104,3 +105,38 @@ def unused_adoption_pairs():
         for module in models.YangModule.objects.order_by("name", "sha256")
         if (schema_set.pk, module.pk) not in taken
     ]
+
+
+def create_lab_devices():
+    """A platform and three reachable devices: `lab0` on version 1.0, `lab1` and `lab2` on 2.0."""
+    status = Status.objects.get_for_model(Device).first()
+    location_type = LocationType.objects.create(name="Lab Site")
+    location_type.content_types.add(ContentType.objects.get_for_model(Device))
+    location = Location.objects.create(name="Lab", location_type=location_type, status=status)
+    manufacturer = Manufacturer.objects.create(name="Lab Vendor")
+    device_type = DeviceType.objects.create(manufacturer=manufacturer, model="Lab Router")
+    role = Role.objects.create(name="Lab Role")
+    role.content_types.add(ContentType.objects.get_for_model(Device))
+    platform = Platform.objects.create(name="Lab OS", manufacturer=manufacturer, network_driver="lab_os")
+    namespace, _ = Namespace.objects.get_or_create(name="Global")
+    Prefix.objects.create(prefix="192.0.2.0/24", namespace=namespace, status=status)
+    devices = {}
+    for index, version in enumerate(("1.0", "2.0", "2.0")):
+        software_version, _ = SoftwareVersion.objects.get_or_create(
+            platform=platform, version=version, defaults={"status": status}
+        )
+        device = Device.objects.create(
+            name=f"lab{index}",
+            location=location,
+            device_type=device_type,
+            role=role,
+            status=status,
+            platform=platform,
+            software_version=software_version,
+        )
+        device.primary_ip4 = IPAddress.objects.create(
+            address=f"192.0.2.{index + 1}/24", namespace=namespace, status=status
+        )
+        device.save()
+        devices[index] = device
+    return platform, devices
