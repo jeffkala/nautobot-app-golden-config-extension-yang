@@ -314,3 +314,38 @@ Both SR Linux tags publish `linux/amd64` and `linux/arm64` images, so the lab ru
 
 **Consequences:** Mappings are reproducible from the repository, and the reviewed results feed the benchmark pack. Results are per SR Linux release and are regenerated when the lab tag changes.
 
+
+## ADR-0025: Golden Config 3.1.0 integration points (source review)
+**Status:** Accepted
+
+**Context:** CLAUDE.md and SPEC 9.4 require reading the pinned GC source before writing integration code. Read in the dev image: `nautobot_golden_config` 3.1.0, `nautobot_plugin_nornir` 3.4.0, Nautobot core `dcim.SoftwareVersion`.
+
+**Findings:**
+
+- `ComplianceRule` (`models.py`) is unique on `(feature, platform)`, with `config_type` in `cli` / `json` / `xml` (`ComplianceRuleConfigTypeChoice`), `match_config`, `config_ordered`, `config_remediation` and `custom_compliance`. A one-to-one `YangRuleExtension` fits without changing GC (ADR-0004).
+- Custom compliance: `PLUGINS_CONFIG["nautobot_golden_config"]["get_custom_compliance"]` is a dotted path imported into `FUNC_MAPPER["custom"]` at import time. `ConfigCompliance.compliance_on_save()` calls it as `func(obj=<ConfigCompliance>)` for rules with `custom_compliance=True`; it must return `compliance`, `compliance_int`, `ordered`, `missing`, `extra`. Custom remediation uses `get_custom_remediation` the same way.
+- Q1, JSON storage: the compliance job (`nornir_plays/config_compliance.py`) reads the backup and intended files from the Git repositories named by the device's `GoldenConfigSetting` (`backup_path_template`, `intended_path_template`), parses each whole file with `json.loads`, and selects top-level keys listed in `match_config`. `GoldenConfig.backup_config` / `intended_config` keep the latest text in the database.
+- Q2, mixing: `get_config_element` parses the device's single backup file per rule type, so a JSON rule against a CLI backup fails with `E3002`. This confirms the SPEC constraint for Phase 2.
+- Credentials: `nautobot_plugin_nornir.constants.NORNIR_SETTINGS["credentials"]` names the credentials class; `get_device_creds(device)` returns `(username, password, secret)` from the device's Secrets Group.
+- `dcim.SoftwareVersion` is unique on `(platform, version)`; `Device.software_version` is a nullable FK.
+
+**Decision:** Phase 1 reads devices through `yang-adapters` with credentials from the configured nornir credentials class, without nornir plays (discovery targets one representative device per SoftwareVersion and protocol). Pre-flight reads intended data from `GoldenConfig.intended_config`. `YangRuleExtension` is a one-to-one with `ComplianceRule`; the custom compliance function is a Phase 2 deliverable.
+
+**Consequences:** No GC code is forked or patched. Phase 2 has to solve Q2 (CLI and YANG rules on one device) before mixed-device compliance works.
+
+## ADR-0026: Compiling vendor module sets with libyang
+**Status:** Accepted
+
+**Context:** Compiling SR Linux 25.10.5 and 26.7.2 schemas fetched from the lab exposed behaviour that the RFC 8525 YANG library alone does not describe.
+
+**Decision:** `yang_adapters.schema.compile_modules`:
+
+- feeds every source to libyang through its module callback (no files), so imports resolve from the store and unresolved names are reported as missing imports;
+- implements the whole import closure of the in-scope modules and their deviation modules, because libyang requires modules whose identities and features are referenced to be implemented;
+- enables, per module, only the reported features that module (or its submodules) defines; SR Linux lists features under the modules that use them, not the module that defines them;
+- implements everything first and compiles once (`explicit_compile`), so load order does not matter;
+- rewrites a `deviate delete { default "pfx:ID"; }` whose target default is the equivalent `"ID"` (SR Linux `openconfig-srl-deviations` has one) and reports a warning; any other module libyang rejects is left out, reported as an error, and the rest compiled.
+
+In-scope modules are those named in catalog paths, plus their deviation modules and import closure. Modules that only augment from outside a catalog path are not pulled in; catalog paths name augmenting modules where they occur.
+
+**Consequences:** Both lab releases compile with Nokia's OpenConfig deviations applied. That is what shows `openconfig-system:system/ntp/ntp-keys` as not supported on 25.10.5 and added in 26.7.2; without the deviations the two releases looked identical on the catalog. Fetching scope over one NETCONF session takes about 25 seconds per release on the lab.

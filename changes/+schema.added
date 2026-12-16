@@ -1,0 +1,1 @@
+Added libyang schema compilation for device module sets, a schema path index, release-to-release schema comparison and validation of intended data against a schema.

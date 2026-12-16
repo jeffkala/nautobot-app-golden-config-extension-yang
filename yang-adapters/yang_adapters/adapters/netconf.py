@@ -1,5 +1,7 @@
 """NETCONF adapter (read-only until remediation is implemented)."""
 
+from contextlib import contextmanager
+
 from ncclient import manager
 from ncclient.operations.rpc import RPCError
 
@@ -27,24 +29,39 @@ class NetconfAdapter:
     ):
         """Store connection settings."""
         self.host = host
-        self.port = port
-        self.username = username
-        self.password = password
-        self.hostkey_verify = hostkey_verify
-        self.timeout = timeout
+        self._connect_args = {
+            "host": host,
+            "port": port,
+            "username": username,
+            "password": password,
+            "hostkey_verify": hostkey_verify,
+            "look_for_keys": False,
+            "allow_agent": False,
+            "timeout": timeout,
+        }
         self._namespaces: dict[str, str] | None = None
+        self._open: manager.Manager | None = None
 
+    def __enter__(self):
+        """Hold one NETCONF session open for every call until the block exits."""
+        self._open = self._connect()
+        return self
+
+    def __exit__(self, *exc_info):
+        """Close the held session."""
+        self._open.close_session()
+        self._open = None
+
+    @contextmanager
     def _session(self):
-        return manager.connect(
-            host=self.host,
-            port=self.port,
-            username=self.username,
-            password=self.password,
-            hostkey_verify=self.hostkey_verify,
-            look_for_keys=False,
-            allow_agent=False,
-            timeout=self.timeout,
-        )
+        if self._open is not None:
+            yield self._open
+        else:
+            with self._connect() as session:
+                yield session
+
+    def _connect(self) -> manager.Manager:
+        return manager.connect(**self._connect_args)
 
     def discover(self) -> DiscoveredModules:
         """Return the running datastore's modules from `/yang-library`."""
