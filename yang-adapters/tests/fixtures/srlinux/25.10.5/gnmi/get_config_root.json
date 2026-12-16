@@ -1,0 +1,2298 @@
+{
+  "notification": [
+    {
+      "alias": null,
+      "atomic": false,
+      "prefix": null,
+      "timestamp": 1797445555803597189,
+      "update": [
+        {
+          "path": null,
+          "val": {
+            "_annotate": "ACL rules allowing incoming tcp/57411 for the eda-discovery grpc server",
+            "srl_nokia-acl:acl": {
+              "acl-filter": [
+                {
+                  "entry": [
+                    {
+                      "action": {
+                        "accept": {
+                          "rate-limit": {
+                            "system-cpu-policer": "icmp"
+                          }
+                        }
+                      },
+                      "description": "Accept incoming ICMP unreachable messages",
+                      "match": {
+                        "ipv4": {
+                          "icmp": {
+                            "type": "dest-unreachable"
+                          },
+                          "protocol": "icmp"
+                        }
+                      },
+                      "sequence-id": 10
+                    },
+                    {
+                      "action": {
+                        "accept": {
+                          "rate-limit": {
+                            "system-cpu-policer": "icmp"
+                          }
+                        }
+                      },
+                      "description": "Accept incoming ICMP time-exceeded messages",
+                      "match": {
+                        "ipv4": {
+                          "icmp": {
+                            "type": "time-exceeded"
+                          },
+                          "protocol": "icmp"
+                        }
+                      },
+                      "sequence-id": 20
+                    },
+                    {
+                      "action": {
+                        "accept": {
+                          "rate-limit": {
+                            "system-cpu-policer": "icmp"
+                          }
+                        }
+                      },
+                      "description": "Accept incoming ICMP echo messages",
+                      "match": {
+                        "ipv4": {
+                          "icmp": {
+                            "type": "echo"
+                          },
+                          "protocol": "icmp"
+                        }
+                      },
+                      "sequence-id": 40
+                    },
+                    {
+                      "action": {
+                        "accept": {
+                          "rate-limit": {
+                            "system-cpu-policer": "icmp"
+                          }
+                        }
+                      },
+                      "description": "Accept incoming ICMP echo-reply messages",
+                      "match": {
+                        "ipv4": {
+                          "icmp": {
+                            "type": "echo-reply"
+                          },
+                          "protocol": "icmp"
+                        }
+                      },
+                      "sequence-id": 50
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming SSH when the other host initiates the TCP connection",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 22
+                          }
+                        }
+                      },
+                      "sequence-id": 60
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming SSH when this router initiates the TCP connection",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 22
+                          }
+                        }
+                      },
+                      "sequence-id": 70
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Containerlab-added rule: Accept incoming Telnet when the other host initiates the TCP connection",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 23
+                          }
+                        }
+                      },
+                      "sequence-id": 88
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Containerlab-added rule: Accept incoming Telnet when this router initiates the TCP connection",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 23
+                          }
+                        }
+                      },
+                      "sequence-id": 98
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming TACACS+ when the other host initiates the TCP connection",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 49
+                          }
+                        }
+                      },
+                      "sequence-id": 100
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming TACACS+ when this router initiates the TCP connection",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 49
+                          }
+                        }
+                      },
+                      "sequence-id": 110
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming DNS response messages",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 53
+                          }
+                        }
+                      },
+                      "sequence-id": 120
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming DHCP messages targeted for BOOTP/DHCP client",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 68
+                          }
+                        }
+                      },
+                      "sequence-id": 130
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Containerlab-added rule: Accept incoming HTTP(JSON-RPC) when the other host initiates the TCP connection",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 80
+                          }
+                        }
+                      },
+                      "sequence-id": 158
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming HTTP(JSON-RPC) when this router initiates the TCP connection",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 80
+                          }
+                        }
+                      },
+                      "sequence-id": 160
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming NTP messages from servers",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 123
+                          }
+                        }
+                      },
+                      "sequence-id": 170
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming SNMP GET/GETNEXT messages from servers",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 161
+                          }
+                        }
+                      },
+                      "sequence-id": 180
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming BGP when the other router initiates the TCP connection",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 179
+                          }
+                        }
+                      },
+                      "sequence-id": 190
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming BGP when this router initiates the TCP connection",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 179
+                          }
+                        }
+                      },
+                      "sequence-id": 200
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming HTTPS(JSON-RPC) when the other host initiates the TCP connection",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 443
+                          }
+                        }
+                      },
+                      "sequence-id": 210
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming HTTPS(JSON-RPC) when this router initiates the TCP connection",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 443
+                          }
+                        }
+                      },
+                      "sequence-id": 220
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming single-hop BFD session messages",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 3784
+                          }
+                        }
+                      },
+                      "sequence-id": 230
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming multi-hop BFD session messages",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 4784
+                          }
+                        }
+                      },
+                      "sequence-id": 240
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming uBFD session messages",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 6784
+                          }
+                        }
+                      },
+                      "sequence-id": 250
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming gRPC messages when the other host initiates the TCP connection",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 57400
+                          }
+                        }
+                      },
+                      "sequence-id": 260
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming UDP traceroute messages",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "range": {
+                              "end": 33464,
+                              "start": 33434
+                            }
+                          }
+                        }
+                      },
+                      "sequence-id": 270
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming OSPF messages",
+                      "match": {
+                        "ipv4": {
+                          "protocol": 89
+                        }
+                      },
+                      "sequence-id": 290
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming DHCP relay messages targeted for BOOTP/DHCP server",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 67
+                          }
+                        }
+                      },
+                      "sequence-id": 300
+                    },
+                    {
+                      "action": {
+                        "accept": {
+                          "rate-limit": {
+                            "system-cpu-policer": "icmp"
+                          }
+                        }
+                      },
+                      "description": "Accept ICMP fragment packets",
+                      "match": {
+                        "ipv4": {
+                          "fragment": true,
+                          "protocol": "icmp"
+                        }
+                      },
+                      "sequence-id": 310
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming LDP packets",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 646
+                          }
+                        }
+                      },
+                      "sequence-id": 320
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming LDP packets with source-port 646",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 646
+                          }
+                        }
+                      },
+                      "sequence-id": 330
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming LDP packets with destination-port 646",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 646
+                          }
+                        }
+                      },
+                      "sequence-id": 340
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Containerlab-added rule: Accept incoming gRPC over port 50052 for the eda-discovery gRPC server",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 50052
+                          }
+                        }
+                      },
+                      "sequence-id": 355
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Containerlab-added rule: Accept incoming gRPC over port 57410 for the eda-mgmt gRPC server",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 57410
+                          }
+                        }
+                      },
+                      "sequence-id": 356
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Containerlab-added rule: Accept incoming gRPC over port 57411 for the eda-mgmt gRPC server",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 57411
+                          }
+                        }
+                      },
+                      "sequence-id": 357
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Containerlab-added rule: Accept incoming gRPC over port 57401 for the insecure-mgmt gRPC server",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 57401
+                          }
+                        }
+                      },
+                      "sequence-id": 358
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming IGMP packets",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "igmp"
+                        }
+                      },
+                      "sequence-id": 370
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming PIM packets",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "pim"
+                        }
+                      },
+                      "sequence-id": 380
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming RADIUS AAA packets",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "range": {
+                              "end": 1813,
+                              "start": 1812
+                            }
+                          }
+                        }
+                      },
+                      "sequence-id": 390
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming SSH connections on the default NETCONF port 830",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 830
+                          }
+                        }
+                      },
+                      "sequence-id": 400
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming PTP messages with destination-ports 319 and 320",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "range": {
+                              "end": 320,
+                              "start": 319
+                            }
+                          }
+                        }
+                      },
+                      "sequence-id": 410
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming PCEP packets with destination-port 4189",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 4189
+                          }
+                        }
+                      },
+                      "sequence-id": 420
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming SBFD session messages",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 7784
+                          }
+                        }
+                      },
+                      "sequence-id": 430
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming SBFD session messages",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 7784
+                          }
+                        }
+                      },
+                      "sequence-id": 440
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming LSP MPLS Echo requests and replies",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 3503
+                          }
+                        }
+                      },
+                      "sequence-id": 450
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming LSP MPLS Echo requests and replies",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 3503
+                          }
+                        }
+                      },
+                      "sequence-id": 460
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming TWAMP Control connection",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 862
+                          }
+                        }
+                      },
+                      "sequence-id": 470
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming VRRP Control packets",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "vrrp"
+                        }
+                      },
+                      "sequence-id": 550
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming MSDP messages",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 639
+                          }
+                        }
+                      },
+                      "sequence-id": 560
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming MSDP messages",
+                      "match": {
+                        "ipv4": {
+                          "protocol": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 639
+                          }
+                        }
+                      },
+                      "sequence-id": 570
+                    },
+                    {
+                      "action": {
+                        "drop": {},
+                        "log": true
+                      },
+                      "description": "Drop all else",
+                      "sequence-id": 1000
+                    }
+                  ],
+                  "name": "cpm",
+                  "statistics-per-entry": true,
+                  "type": "ipv4"
+                },
+                {
+                  "entry": [
+                    {
+                      "action": {
+                        "accept": {
+                          "rate-limit": {
+                            "system-cpu-policer": "icmp"
+                          }
+                        }
+                      },
+                      "description": "Accept incoming ICMPv6 unreachable messages",
+                      "match": {
+                        "ipv6": {
+                          "icmp6": {
+                            "type": "dest-unreachable"
+                          },
+                          "next-header": "icmp6"
+                        }
+                      },
+                      "sequence-id": 10
+                    },
+                    {
+                      "action": {
+                        "accept": {
+                          "rate-limit": {
+                            "system-cpu-policer": "icmp"
+                          }
+                        }
+                      },
+                      "description": "Accept incoming ICMPv6 packet-too-big messages",
+                      "match": {
+                        "ipv6": {
+                          "icmp6": {
+                            "type": "packet-too-big"
+                          },
+                          "next-header": "icmp6"
+                        }
+                      },
+                      "sequence-id": 20
+                    },
+                    {
+                      "action": {
+                        "accept": {
+                          "rate-limit": {
+                            "system-cpu-policer": "icmp"
+                          }
+                        }
+                      },
+                      "description": "Accept incoming ICMPv6 time-exceeded messages",
+                      "match": {
+                        "ipv6": {
+                          "icmp6": {
+                            "type": "time-exceeded"
+                          },
+                          "next-header": "icmp6"
+                        }
+                      },
+                      "sequence-id": 30
+                    },
+                    {
+                      "action": {
+                        "accept": {
+                          "rate-limit": {
+                            "system-cpu-policer": "icmp"
+                          }
+                        }
+                      },
+                      "description": "Accept incoming ICMPv6 echo-request messages",
+                      "match": {
+                        "ipv6": {
+                          "icmp6": {
+                            "type": "echo-request"
+                          },
+                          "next-header": "icmp6"
+                        }
+                      },
+                      "sequence-id": 50
+                    },
+                    {
+                      "action": {
+                        "accept": {
+                          "rate-limit": {
+                            "system-cpu-policer": "icmp"
+                          }
+                        }
+                      },
+                      "description": "Accept incoming ICMPv6 echo-reply messages",
+                      "match": {
+                        "ipv6": {
+                          "icmp6": {
+                            "type": "echo-reply"
+                          },
+                          "next-header": "icmp6"
+                        }
+                      },
+                      "sequence-id": 60
+                    },
+                    {
+                      "action": {
+                        "accept": {
+                          "rate-limit": {
+                            "system-cpu-policer": "icmp"
+                          }
+                        }
+                      },
+                      "description": "Accept incoming ICMPv6 router-advertisement messages",
+                      "match": {
+                        "ipv6": {
+                          "icmp6": {
+                            "type": "router-advertise"
+                          },
+                          "next-header": "icmp6"
+                        }
+                      },
+                      "sequence-id": 70
+                    },
+                    {
+                      "action": {
+                        "accept": {
+                          "rate-limit": {
+                            "system-cpu-policer": "icmp"
+                          }
+                        }
+                      },
+                      "description": "Accept incoming ICMPv6 router-solicit messages",
+                      "match": {
+                        "ipv6": {
+                          "icmp6": {
+                            "type": "router-solicit"
+                          },
+                          "next-header": "icmp6"
+                        }
+                      },
+                      "sequence-id": 75
+                    },
+                    {
+                      "action": {
+                        "accept": {
+                          "rate-limit": {
+                            "system-cpu-policer": "icmp"
+                          }
+                        }
+                      },
+                      "description": "Accept incoming ICMPv6 neighbor-solicitation messages",
+                      "match": {
+                        "ipv6": {
+                          "icmp6": {
+                            "type": "neighbor-solicit"
+                          },
+                          "next-header": "icmp6"
+                        }
+                      },
+                      "sequence-id": 80
+                    },
+                    {
+                      "action": {
+                        "accept": {
+                          "rate-limit": {
+                            "system-cpu-policer": "icmp"
+                          }
+                        }
+                      },
+                      "description": "Accept incoming ICMPv6 neighbor-advertisement messages",
+                      "match": {
+                        "ipv6": {
+                          "icmp6": {
+                            "type": "neighbor-advertise"
+                          },
+                          "next-header": "icmp6"
+                        }
+                      },
+                      "sequence-id": 90
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming SSH when the other host initiates the TCP connection",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 22
+                          }
+                        }
+                      },
+                      "sequence-id": 100
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming SSH when this router initiates the TCP connection",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 22
+                          }
+                        }
+                      },
+                      "sequence-id": 110
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Containerlab-added rule: Accept incoming Telnet when the other host initiates the TCP connection",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 23
+                          }
+                        }
+                      },
+                      "sequence-id": 128
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Containerlab-added rule: Accept incoming Telnet when this router initiates the TCP connection",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 23
+                          }
+                        }
+                      },
+                      "sequence-id": 138
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming TACACS+ when the other host initiates the TCP connection",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 49
+                          }
+                        }
+                      },
+                      "sequence-id": 140
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming TACACS+ when this router initiates the TCP connection",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 49
+                          }
+                        }
+                      },
+                      "sequence-id": 150
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming DNS response messages",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 53
+                          }
+                        }
+                      },
+                      "sequence-id": 160
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Containerlab-added rule: Accept incoming HTTP(JSON-RPC) when the other host initiates the TCP connection",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 80
+                          }
+                        }
+                      },
+                      "sequence-id": 188
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming HTTP(JSON-RPC) when this router initiates the TCP connection",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 80
+                          }
+                        }
+                      },
+                      "sequence-id": 190
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming NTP messages from servers",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 123
+                          }
+                        }
+                      },
+                      "sequence-id": 200
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming SNMP GET/GETNEXT messages from servers",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 161
+                          }
+                        }
+                      },
+                      "sequence-id": 210
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming BGP when the other router initiates the TCP connection",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 179
+                          }
+                        }
+                      },
+                      "sequence-id": 220
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming BGP when this router initiates the TCP connection",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 179
+                          }
+                        }
+                      },
+                      "sequence-id": 230
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming HTTPS(JSON-RPC) when the other host initiates the TCP connection",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 443
+                          }
+                        }
+                      },
+                      "sequence-id": 240
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming HTTPS(JSON-RPC) when this router initiates the TCP connection",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 443
+                          }
+                        }
+                      },
+                      "sequence-id": 250
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming DHCPv6 client messages",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 546
+                          }
+                        }
+                      },
+                      "sequence-id": 260
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming single-hop BFD session messages",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 3784
+                          }
+                        }
+                      },
+                      "sequence-id": 270
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming multi-hop BFD session messages",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 4784
+                          }
+                        }
+                      },
+                      "sequence-id": 280
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming uBFD session messages",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 6784
+                          }
+                        }
+                      },
+                      "sequence-id": 290
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming gRPC messages when the other host initiates the TCP connection",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 57400
+                          }
+                        }
+                      },
+                      "sequence-id": 300
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming UDP traceroute messages",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "range": {
+                              "end": 33464,
+                              "start": 33434
+                            }
+                          }
+                        }
+                      },
+                      "sequence-id": 310
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming IPV6 hop-in-hop messages",
+                      "match": {
+                        "ipv6": {
+                          "next-header": 0
+                        }
+                      },
+                      "sequence-id": 320
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming OSPF messages",
+                      "match": {
+                        "ipv6": {
+                          "next-header": 89
+                        }
+                      },
+                      "sequence-id": 340
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming DHCPv6 relay messages",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 547
+                          }
+                        }
+                      },
+                      "sequence-id": 350
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Containerlab-added rule: Accept incoming gRPC over port 50052 for the eda-discovery gRPC server",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 50052
+                          }
+                        }
+                      },
+                      "sequence-id": 365
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Containerlab-added rule: Accept incoming gRPC over port 57410 for the eda-mgmt gRPC server",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 57410
+                          }
+                        }
+                      },
+                      "sequence-id": 366
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Containerlab-added rule: Accept incoming gRPC over port 57411 for the eda-mgmt gRPC server",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 57411
+                          }
+                        }
+                      },
+                      "sequence-id": 367
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Containerlab-added rule: Accept incoming gRPC over port 57401 for the insecure-mgmt gRPC server",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 57401
+                          }
+                        }
+                      },
+                      "sequence-id": 368
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming MLDv1 report messages",
+                      "match": {
+                        "ipv6": {
+                          "icmp6": {
+                            "type": "mld-report"
+                          },
+                          "next-header": "icmp6"
+                        }
+                      },
+                      "sequence-id": 380
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming MLDv2 report messages",
+                      "match": {
+                        "ipv6": {
+                          "icmp6": {
+                            "type": "mld-v2"
+                          },
+                          "next-header": "icmp6"
+                        }
+                      },
+                      "sequence-id": 390
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming MLDv1 done messages",
+                      "match": {
+                        "ipv6": {
+                          "icmp6": {
+                            "type": "mld-done"
+                          },
+                          "next-header": "icmp6"
+                        }
+                      },
+                      "sequence-id": 400
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming MLD query messages",
+                      "match": {
+                        "ipv6": {
+                          "icmp6": {
+                            "type": "mld-query"
+                          },
+                          "next-header": "icmp6"
+                        }
+                      },
+                      "sequence-id": 410
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming PIM messages",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "pim"
+                        }
+                      },
+                      "sequence-id": 420
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming RADIUS AAA messages",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "range": {
+                              "end": 1813,
+                              "start": 1812
+                            }
+                          }
+                        }
+                      },
+                      "sequence-id": 430
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming SSH connections on the default NETCONF port 830",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 830
+                          }
+                        }
+                      },
+                      "sequence-id": 440
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming PTP messages with destination-ports 319 and 320",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "range": {
+                              "end": 320,
+                              "start": 319
+                            }
+                          }
+                        }
+                      },
+                      "sequence-id": 450
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming PCEP packets with destination-port 4189",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 4189
+                          }
+                        }
+                      },
+                      "sequence-id": 460
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming SBFD session messages",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 7784
+                          }
+                        }
+                      },
+                      "sequence-id": 470
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming SBFD session messages",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 7784
+                          }
+                        }
+                      },
+                      "sequence-id": 480
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming LDP packets",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 646
+                          }
+                        }
+                      },
+                      "sequence-id": 490
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming LDP packets with source-port 646",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 646
+                          }
+                        }
+                      },
+                      "sequence-id": 500
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming LDP packets with destination-port 646",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 646
+                          }
+                        }
+                      },
+                      "sequence-id": 510
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming TWAMP Control connection",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "tcp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 862
+                          }
+                        }
+                      },
+                      "sequence-id": 520
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming LSP MPLS Echo requests and replies",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "destination-port": {
+                            "operator": "eq",
+                            "value": 3503
+                          }
+                        }
+                      },
+                      "sequence-id": 530
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming LSP MPLS Echo requests and replies",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "udp"
+                        },
+                        "transport": {
+                          "source-port": {
+                            "operator": "eq",
+                            "value": 3503
+                          }
+                        }
+                      },
+                      "sequence-id": 540
+                    },
+                    {
+                      "action": {
+                        "accept": {}
+                      },
+                      "description": "Accept incoming VRRP Control packets",
+                      "match": {
+                        "ipv6": {
+                          "next-header": "vrrp"
+                        }
+                      },
+                      "sequence-id": 550
+                    },
+                    {
+                      "action": {
+                        "drop": {},
+                        "log": true
+                      },
+                      "description": "Drop all else",
+                      "sequence-id": 1000
+                    }
+                  ],
+                  "name": "cpm",
+                  "statistics-per-entry": true,
+                  "type": "ipv6"
+                }
+              ],
+              "policers": {
+                "system-cpu-policer": [
+                  {
+                    "entry-specific": false,
+                    "maximum-burst-packet": 1000,
+                    "name": "icmp",
+                    "peak-rate-pps": 1000
+                  }
+                ]
+              }
+            },
+            "srl_nokia-interfaces:interface": [
+              {
+                "admin-state": "enable",
+                "name": "ethernet-1/1"
+              },
+              {
+                "admin-state": "enable",
+                "name": "mgmt0",
+                "subinterface": [
+                  {
+                    "admin-state": "enable",
+                    "index": 0,
+                    "ipv4": {
+                      "admin-state": "enable",
+                      "srl_nokia-interfaces-ip-dhcp:dhcp-client": {}
+                    },
+                    "ipv6": {
+                      "admin-state": "enable",
+                      "srl_nokia-interfaces-ip-dhcp:dhcp-client": {}
+                    }
+                  }
+                ]
+              }
+            ],
+            "srl_nokia-network-instance:network-instance": [
+              {
+                "admin-state": "enable",
+                "description": "Management network instance",
+                "interface": [
+                  {
+                    "name": "mgmt0.0"
+                  }
+                ],
+                "name": "mgmt",
+                "protocols": {
+                  "srl_nokia-linux:linux": {
+                    "export-neighbors": true,
+                    "export-routes": true,
+                    "import-routes": true
+                  }
+                },
+                "type": "srl_nokia-network-instance:ip-vrf"
+              }
+            ],
+            "srl_nokia-system:system": {
+              "control-plane-traffic": {
+                "input": {
+                  "srl_nokia-acl:acl": {
+                    "acl-filter": [
+                      {
+                        "name": "cpm",
+                        "type": "ipv4"
+                      },
+                      {
+                        "name": "cpm",
+                        "type": "ipv6"
+                      }
+                    ]
+                  }
+                }
+              },
+              "management": {
+                "srl_nokia-openconfig:openconfig": {
+                  "admin-state": "enable"
+                }
+              },
+              "srl_nokia-aaa:aaa": {
+                "authentication": {
+                  "authentication-method": [
+                    "local"
+                  ],
+                  "idle-timeout": 7200,
+                  "linuxadmin-user": {
+                    "password": "REDACTED"
+                  }
+                },
+                "server-group": [
+                  {
+                    "name": "local",
+                    "type": "srl_nokia-aaa-types:local"
+                  }
+                ]
+              },
+              "srl_nokia-dns:dns": {
+                "network-instance": "mgmt",
+                "server-list": [
+                  "10.1.1.1",
+                  "10.100.1.1"
+                ]
+              },
+              "srl_nokia-grpc:grpc-server": [
+                {
+                  "admin-state": "enable",
+                  "default-tls-profile": true,
+                  "metadata-authentication": true,
+                  "name": "eda-discovery",
+                  "network-instance": "mgmt",
+                  "port": 50052,
+                  "rate-limit": 65535,
+                  "services": [
+                    "srl_nokia-grpc:gnmi",
+                    "srl_nokia-grpc:gnsi"
+                  ],
+                  "session-limit": 1024
+                },
+                {
+                  "admin-state": "enable",
+                  "metadata-authentication": true,
+                  "name": "eda-insecure-mgmt",
+                  "port": 57411,
+                  "rate-limit": 65535,
+                  "services": [
+                    "srl_nokia-grpc:gnmi",
+                    "srl_nokia-grpc:gnoi",
+                    "srl_nokia-grpc:gnsi"
+                  ],
+                  "session-limit": 1024
+                },
+                {
+                  "admin-state": "enable",
+                  "metadata-authentication": true,
+                  "name": "eda-mgmt",
+                  "network-instance": "mgmt",
+                  "port": 57410,
+                  "rate-limit": 65535,
+                  "services": [
+                    "srl_nokia-grpc:gnmi",
+                    "srl_nokia-grpc:gnoi",
+                    "srl_nokia-grpc:gnsi"
+                  ],
+                  "session-limit": 1024,
+                  "tls-profile": "EDA"
+                },
+                {
+                  "admin-state": "enable",
+                  "name": "insecure-mgmt",
+                  "network-instance": "mgmt",
+                  "port": 57401,
+                  "rate-limit": 65000,
+                  "services": [
+                    "srl_nokia-grpc:gnmi",
+                    "srl_nokia-grpc:gnoi",
+                    "srl_nokia-grpc:gnsi",
+                    "srl_nokia-grpc:gribi",
+                    "srl_nokia-grpc:p4rt"
+                  ],
+                  "trace-options": [
+                    "request",
+                    "response",
+                    "common"
+                  ],
+                  "unix-socket": {
+                    "admin-state": "enable"
+                  }
+                },
+                {
+                  "admin-state": "enable",
+                  "name": "mgmt",
+                  "network-instance": "mgmt",
+                  "rate-limit": 65000,
+                  "services": [
+                    "srl_nokia-grpc:gnmi",
+                    "srl_nokia-grpc:gnoi",
+                    "srl_nokia-grpc:gnsi",
+                    "srl_nokia-grpc:gribi",
+                    "srl_nokia-grpc:p4rt"
+                  ],
+                  "tls-profile": "clab-profile",
+                  "trace-options": [
+                    "request",
+                    "response",
+                    "common"
+                  ],
+                  "unix-socket": {
+                    "admin-state": "enable"
+                  }
+                }
+              ],
+              "srl_nokia-json-rpc:json-rpc-server": {
+                "admin-state": "enable",
+                "network-instance": [
+                  {
+                    "http": {
+                      "admin-state": "enable"
+                    },
+                    "https": {
+                      "admin-state": "enable",
+                      "tls-profile": "clab-profile"
+                    },
+                    "name": "mgmt"
+                  }
+                ]
+              },
+              "srl_nokia-lldp:lldp": {
+                "admin-state": "enable"
+              },
+              "srl_nokia-logging:logging": {
+                "buffer": [
+                  {
+                    "buffer-name": "messages",
+                    "facility": [
+                      {
+                        "facility-name": "local6",
+                        "priority": {
+                          "match-above": "informational"
+                        }
+                      }
+                    ],
+                    "rotate": 3,
+                    "size": "10000000"
+                  },
+                  {
+                    "buffer-name": "system",
+                    "facility": [
+                      {
+                        "facility-name": "auth",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "cron",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "daemon",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "ftp",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "kern",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "lpr",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "mail",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "news",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "syslog",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "user",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "uucp",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "local0",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "local1",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "local2",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "local3",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "local4",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "local5",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      },
+                      {
+                        "facility-name": "local7",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "file": [
+                  {
+                    "facility": [
+                      {
+                        "facility-name": "local6",
+                        "priority": {
+                          "match-above": "warning"
+                        }
+                      }
+                    ],
+                    "file-name": "messages",
+                    "rotate": 3,
+                    "size": "10000000"
+                  }
+                ]
+              },
+              "srl_nokia-ndk:ndk-server": {
+                "admin-state": "enable"
+              },
+              "srl_nokia-netconf-server:netconf-server": [
+                {
+                  "admin-state": "enable",
+                  "name": "mgmt",
+                  "ssh-server": "mgmt-netconf"
+                }
+              ],
+              "srl_nokia-ssh:ssh-server": [
+                {
+                  "admin-state": "enable",
+                  "name": "mgmt",
+                  "network-instance": "mgmt",
+                  "use-credentialz": true
+                },
+                {
+                  "admin-state": "enable",
+                  "disable-shell": true,
+                  "name": "mgmt-netconf",
+                  "network-instance": "mgmt",
+                  "port": 830
+                }
+              ],
+              "srl_nokia-system-banner:banner": {
+                "login-banner": "................................................................\n:                  Welcome to Nokia SR Linux!                  :\n:              Open Network OS for the NetOps era.             :\n:                                                              :\n:    This is a freely distributed official container image.    :\n:                      Use it - Share it                       :\n:                                                              :\n: Get started: https://learn.srlinux.dev                       :\n: Container:   https://go.srlinux.dev/container-image          :\n: Docs:        https://doc.srlinux.dev/25-10                   :\n: Rel. notes:  https://doc.srlinux.dev/rnn                     :\n: YANG:        https://yang.srlinux.dev/25.10.5                :\n: Discord:     https://go.srlinux.dev/discord                  :\n: Contact:     https://go.srlinux.dev/contact-sales            :\n................................................................\n"
+              },
+              "srl_nokia-system-snmp:snmp": {
+                "access-group": [
+                  {
+                    "community-entry": [
+                      {
+                        "community": "$aes1$AWDBs6NKKnZfeW8=$fH74PNZvMfDy6cUb1Oz1Lw==",
+                        "name": "RO-Community"
+                      }
+                    ],
+                    "name": "SNMPv2-RO-Community",
+                    "security-level": "no-auth-no-priv"
+                  }
+                ],
+                "network-instance": [
+                  {
+                    "admin-state": "enable",
+                    "name": "mgmt"
+                  }
+                ]
+              },
+              "srl_nokia-tls:tls": {
+                "server-profile": [
+                  {
+                    "authenticate-client": false,
+                    "certificate": "-----BEGIN CERTIFICATE-----\nMIIDvjCCAqagAwIBAgICBnowDQYJKoZIhvcNAQELBQAwUjELMAkGA1UEBhMCVVMx\nCTAHBgNVBAcTADEVMBMGA1UEChMMY29udGFpbmVybGFiMQkwBwYDVQQLEwAxFjAU\nBgNVBAMTDWdjeWFuZyBsYWIgQ0EwHhcNMjYxMjE2MTgxODU4WhcNMjcxMjE2MTgx\nODU4WjBTMQswCQYDVQQGEwJVUzEJMAcGA1UEBxMAMRUwEwYDVQQKEwxjb250YWlu\nZXJsYWIxCTAHBgNVBAsTADEXMBUGA1UEAxMOc3JsMS5nY3lhbmcuaW8wggEiMA0G\nCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQC3GNxwzhNtb3y1rN4dMF4srTPlm232\nbE0Y1t/+2Rk4V4YhLfvTdAiP8izEgUp8adqnkSlb3Mz3QCdkshd3ez7OEiiSqCPs\nE3aOJ6tj0Rk7PlOL8RjbLNlIR1KvV4AAR5lMq+gntSAORfWhvxdImN9h9WLwGdwm\n31GbjEXUGhaVsDZFkmkHXU4/oAJ9cJNzYBZ1lZTOGd18CO4eXXmisI49JlznkYGd\nWK5JGi2pkHHjE4olJyQaMfRwjJf5W9UnzmrNOvSxGsrFIqGsxUnFiu16wQJhpXff\nSrLuRrhyB/jEvlmBHYcvfJDzj7vEvQlGlderMItnBoteCCsho91yK4P5AgMBAAGj\ngZwwgZkwDgYDVR0PAQH/BAQDAgWgMB0GA1UdJQQWMBQGCCsGAQUFBwMCBggrBgEF\nBQcDATAOBgNVHQ4EBwQFAQIDBAYwHwYDVR0jBBgwFoAUYU5X1hveBSWnaYvvxqE4\nC7ta9qEwNwYDVR0RBDAwLoIEc3JsMYIQY2xhYi1nY3lhbmctc3JsMYIOc3JsMS5n\nY3lhbmcuaW+HBKwYGAswDQYJKoZIhvcNAQELBQADggEBAG88IYmwIFy1KmYnNNm+\njDzkI6zupp3g3L5WbT3uFJ+sY1KRNRgOB9LVnZylTMGDwVypoA0amYiM/H9zMWam\ns0YCI/DfJNGTziuPbCGVD7YPpz+6Ei7VhsfOT9pzCQjz9Ry6TTL4+hCMOp+AWXl9\nfS10DAKqE0xSJ6MwDTx0STA3v08gcvruq3xLjzwTkYJFBI/bRYtW2UNDB/zILphb\nwh5VWnoTUCeCIypVoTyTUxY5H6crF76BWd2O3Oq/vC2Hv+tmow2Ol4GPO9O0a31l\ngloZ/WZM2IfuaKHORqX9Tra9vST7tOY/NenOERK/66gVHBSoKofrjgdU/shl7OEt\nAHo=\n-----END CERTIFICATE-----\n",
+                    "key": "$aes1$ATBkX+SmXBXZcm8=$577P508FQ78tZ0ePNEXxAgmC0PwAfVvPf7EA6UR9ibDSgTsYmus0coz/Tt1kn7UoVSzz55pgOf7UQRvxsRJYmewZrupP6F02cvWeNk72JR1uh/LKW7J4gudYciy+MQKwly9V7uro/858LSVm19DwMWqiUta89jd1VKhrnk/eBRWvRDGRTgYQcCoW2HPINIDd5KvBwtcqNx4VDhcXhdYP6tUHMsRkc4g1PqTmOk3Y1WHu6eh4LKZ+sRjyCZvl+RWKyTVwXm1v6skhdINq02VxW0rCdAeZFAQ4m7l/J2kSx/gtSo7vHs+M3nEh4yTuMKe3m0TTamM+Pn9EorLyuiLcZa3S2PQYST5ARZA/dEU7hbB0GIKVJ4r5USqIC+/5kt1hoifpFUnjEvEu8Gkt+MvvP2SSYuDC2F829HPxF+sHjvlmPAIyMkwbW3eTjW2sN+xlRUWsENEPNgKvJ6rcRX/0SdWCv2E6RcZ+ofiCCi758MlUAeaVPIfY6mQ0hJuK1gBvlJ9x4fFqI5pe0R/uL3oPDmj/q6/ewA60gRcwdMARtpyLp+K5Z2mClJnip3kJqHbm1lRKWf5MtSRr1DsWqweH4Gcq1QffVXfeHLj/1/juq2NIjnhtNRP8apuoP6PyZTrmolNQeocpNZ+MpFD7uDZhMClmZ+rNXHEF4C6Lj4HeYlNvKWKgt5JxkVY9xqES7vNlIoxN3C6f8mwBX6L0lyrCrlAsu/L3Mf9KV424lHvkKEsaqBOehbFiANdd/TaJ89lbrRGyDRKd+3p+jppHjPrf8B4h9UpiwFf3FXU27nBZXM4manBwCsnpAR3FRti2vNHVgxU+4IXTG+Vd/OGHlm9xvQoNmUlGBVHH+QsIAStejbF7YsJnIbX0GBsG1yC2VKbrme5NT7wXYjRe6blMWVSX7P6el5YiM4WASF0DqAKuNz/NP8TLdsQZBBGNZnbBsCboQ1lCIuBkILookdRNUXQu9utJmLZ5EKYFc28GRiPhVrGpfkdMrDGYgtjEdt1o6reD1pO9WT+4Z8liX1ZMbKi/rXHnb2m9raa5hzqvcFhvUp1reyD4l1L5/UaYZT+IHAPmqY2iN27GO1MN6+UoZD61zerPgwwm5ED0asGHi/zr2gUFDX+iEbTc9659myFhZ+y9uVJozmyYwrZbJNumIk3xyq72YiiBwMQ9Qnlj1U187nNmBsXsznoL6QttAYV1zawZ5cuTeGxrcb2fuXaNJHdcW4p7i+qDgEl9nQAatbSDJg9D0zy2npz+Z90JHrP4S1+Z42z6p+gTarBoDbpB38KZYGWNx2SsvZQH1PXUcBFez44VpCwI7NBCd28mj2SmnqHgrmpjUE8keX5da+QbgdbcyXfyr3/s6CLUpjWH2NuYU3yCB2gKFkqknWSLMeRgVF57HGyXBgvdn30rdA6Lpb+Bi5VdL84lP6wUGOYV8OfPkq620ASP3Z6dJuMfGs/gMr/Ub0oSOHPEJavqTv2qqoe6MSMrNr4aVIjvYfYlUoXPbUj/o3CK/trXZ5Dy5uf7ldmuTa60WirroSoNoVAOJwWgLgFLivJ0r5DjYdAtJP0xsjGdVGu548pf7ulIzbd9c1zNZTSH9Oc4RR9zlahGq1p56hcQDNDRVv2Is9bGotYG5xcsVF0MIJ3O1Yynb27htU53kvOh++6sPnBtKuR4FnvvYOANQTPzs/pmq06WZjzNbSS41VMx/QIFOsYDZuuO7h8nRxQ3iOK2XVDGoVxDJ8V9gdtgbZrXlUxXu5x6pLt7nKAiV73J6gMZqI4vCB1rugWTnrPkTj4mDGJJ2HzKUWfX+PmsqgbcaNgRxckKqABrLOa8okIe35xSDApwetuaetE5IFk8+i0osQp8L1PCBD0uwiPyIM6DZcStx8zpmzKazW6Cu1P/p3bweznCO4LHvBrMfwE1Q2+1xr3HwYOm2iTFlF+NW0pFld1lV9BN02EC2liU8q3MQpY9/wtJJtMNnR1myp0dS6LWv/sstxFT0Y4uTFh5twz77idDpkf9xfao6gMkEMS3aXdqNW1Lb3TnO9s8vaVqOTeg4Tzl4VEApgZgZXZXRIRXPK+qaeT+TIHfJUHZEPm4+BTdL4xVnC/3X0b4bZJjNgczyTvKHHzeBilVSVzXOD5wqN4t4EI+6XghkS0ooI7JGWzsEN0CmptP1czdvhU6mvz/00bVSM+gXZjv7An9tGis+Q+k+TM78OS/7BXpqLw9zR+6x1Af8sz0Ul/f",
+                    "name": "clab-profile"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

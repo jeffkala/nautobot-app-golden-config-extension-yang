@@ -1,0 +1,143 @@
+{
+  "notification": [
+    {
+      "alias": null,
+      "atomic": false,
+      "prefix": null,
+      "timestamp": 1797445559174333318,
+      "update": [
+        {
+          "path": "system",
+          "val": {
+            "aaa": {
+              "authentication": {
+                "config": {
+                  "authentication-method": [
+                    "local"
+                  ]
+                }
+              },
+              "server-groups": {
+                "server-group": [
+                  {
+                    "config": {
+                      "name": "local"
+                    },
+                    "name": "local"
+                  }
+                ]
+              }
+            },
+            "config": {
+              "login-banner": "................................................................\n:                  Welcome to Nokia SR Linux!                  :\n:              Open Network OS for the NetOps era.             :\n:                                                              :\n:    This is a freely distributed official container image.    :\n:                      Use it - Share it                       :\n:                                                              :\n: Get started: https://learn.srlinux.dev                       :\n: Container:   https://go.srlinux.dev/container-image          :\n: Docs:        https://doc.srlinux.dev/26-7                    :\n: Rel. notes:  https://doc.srlinux.dev/rnn                     :\n: YANG:        https://yang.srlinux.dev/26.7.2                 :\n: Discord:     https://go.srlinux.dev/discord                  :\n: Contact:     https://go.srlinux.dev/contact-sales            :\n................................................................\n"
+            },
+            "openconfig-system-controlplane:control-plane-traffic": {
+              "ingress": {
+                "acl": {
+                  "acl-set": [
+                    {
+                      "config": {
+                        "set-name": "cpm",
+                        "type": "openconfig-acl:ACL_IPV4"
+                      },
+                      "set-name": "cpm",
+                      "type": "openconfig-acl:ACL_IPV4"
+                    },
+                    {
+                      "config": {
+                        "set-name": "cpm",
+                        "type": "openconfig-acl:ACL_IPV6"
+                      },
+                      "set-name": "cpm",
+                      "type": "openconfig-acl:ACL_IPV6"
+                    }
+                  ]
+                }
+              }
+            },
+            "openconfig-system-grpc:grpc-servers": {
+              "grpc-server": [
+                {
+                  "config": {
+                    "enable": true,
+                    "metadata-authentication": true,
+                    "name": "eda-discovery",
+                    "network-instance": "mgmt",
+                    "port": 50052,
+                    "services": [
+                      "openconfig-gnsi:GNSI"
+                    ]
+                  },
+                  "name": "eda-discovery"
+                },
+                {
+                  "config": {
+                    "enable": true,
+                    "metadata-authentication": true,
+                    "name": "eda-insecure-mgmt",
+                    "port": 57411,
+                    "services": [
+                      "openconfig-system-grpc:GNMI",
+                      "openconfig-gnsi:GNSI"
+                    ]
+                  },
+                  "name": "eda-insecure-mgmt"
+                },
+                {
+                  "config": {
+                    "certificate-id": "EDA",
+                    "enable": true,
+                    "metadata-authentication": true,
+                    "name": "eda-mgmt",
+                    "network-instance": "mgmt",
+                    "port": 57410,
+                    "services": [
+                      "openconfig-system-grpc:GNMI",
+                      "openconfig-gnsi:GNSI"
+                    ]
+                  },
+                  "name": "eda-mgmt"
+                },
+                {
+                  "config": {
+                    "enable": true,
+                    "name": "insecure-mgmt",
+                    "network-instance": "mgmt",
+                    "port": 57401,
+                    "services": [
+                      "openconfig-system-grpc:GNMI",
+                      "openconfig-gnsi:GNSI",
+                      "openconfig-gribi:GRIBI",
+                      "openconfig-p4rt:P4RT"
+                    ]
+                  },
+                  "name": "insecure-mgmt"
+                },
+                {
+                  "config": {
+                    "certificate-id": "clab-profile",
+                    "enable": true,
+                    "name": "mgmt",
+                    "network-instance": "mgmt",
+                    "services": [
+                      "openconfig-system-grpc:GNMI",
+                      "openconfig-gnsi:GNSI",
+                      "openconfig-gribi:GRIBI",
+                      "openconfig-p4rt:P4RT"
+                    ]
+                  },
+                  "name": "mgmt"
+                }
+              ]
+            },
+            "ssh-server": {
+              "config": {
+                "enable": true
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
