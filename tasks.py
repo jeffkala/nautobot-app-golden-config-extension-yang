@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from pathlib import Path
 from time import sleep
 
@@ -1217,6 +1218,16 @@ def _lab_deployed(context):
     return bool(result.stdout.strip())
 
 
+def _await_migrations(context, timeout=600):
+    """Wait until Nautobot has applied all migrations; a fresh stack migrates while starting."""
+    deadline = time.monotonic() + timeout
+    while not run_command(context, "nautobot-server migrate --check", warn=True, hide=True, pty=False):
+        if time.monotonic() >= deadline:
+            raise Exit("Nautobot migrations did not finish in time.")
+        print("Waiting for Nautobot migrations to finish ...")
+        sleep(10)
+
+
 def _containerlab(context, arguments, **kwargs):
     """Run a containerlab command in the containerlab container from the compose add-on."""
     return docker_compose(context, f"run --rm containerlab containerlab {arguments}", **kwargs)
@@ -1237,6 +1248,7 @@ def lab_up(context, timeout=300):
     else:
         _containerlab(context, f"deploy --topo {LAB_TOPOLOGY}")
     run_command(context, f"python development/lab_reachability.py --wait {int(timeout)}")
+    _await_migrations(context)
     run_command(context, "python development/lab_seed.py", command_env={"LAB_SEED_ACTION": "create", **tags})
 
 
