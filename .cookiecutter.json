@@ -1,0 +1,30 @@
+{
+    "cookiecutter": {
+        "codeowner_github_usernames": "jeffkala",
+        "full_name": "Jeff Kala",
+        "email": "jeff.l.kala@gmail.com",
+        "github_org": "jeffkala",
+        "app_name": "nautobot_golden_config_extension_yang",
+        "verbose_name": "Golden Config \u2013 YANG Extension",
+        "app_slug": "golden-config-extension-yang",
+        "project_slug": "nautobot-app-golden-config-extension-yang",
+        "repo_url": "https://github.com/jeffkala/nautobot-app-golden-config-extension-yang",
+        "base_url": "golden-config-extension-yang",
+        "camel_name": "GoldenConfigExtensionYang",
+        "project_short_description": "Model-driven (YANG) compliance for Nautobot Golden Config",
+        "model_class_name": "None",
+        "open_source_license": "Apache-2.0",
+        "docs_base_url": "https://docs.nautobot.com",
+        "docs_app_url": "https://nautobot-app-golden-config-extension-yang.readthedocs.io/en/latest",
+        "__commercial": false,
+        "_extensions": [
+            "local_extensions.camel_case_to_kebab",
+            "local_extensions.camel_case_to_words",
+            "local_extensions.NautobotVersions"
+        ],
+        "_template": "/private/tmp/claude-501/s/683255544745/scratchpad/cookiecutter-nautobot-app",
+        "_output_dir": "/private/tmp/claude-501/s/683255544745/scratchpad/bake2",
+        "_repo_dir": "/private/tmp/claude-501/s/683255544745/scratchpad/cookiecutter-nautobot-app/nautobot-app",
+        "_checkout": null
+    }
+}
