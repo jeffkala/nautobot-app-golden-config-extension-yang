@@ -296,5 +296,21 @@ Both SR Linux tags publish `linux/amd64` and `linux/arm64` images, so the lab ru
 - NETCONF discovery reads RFC 8525 `/yang-library` and keeps the module-set the running datastore maps to, including import-only modules. gNMI discovery reads `CapabilityResponse`; SR Linux reports model names as `<namespace>:<module>`. The schema fingerprint is a sha256 over protocol and each module's name, revision, features, deviations and import-only flag.
 - Device responses from both lab tags are recorded as fixtures by `yang-adapters/tests/fixtures/record_srlinux.py`, with password values redacted and the 4-5 MB YANG library replies gzip-compressed. Unit tests run against fixtures; live tests run only with `GC_EXTENSION_YANG_LAB=1`.
 - pylint introspects `lxml` (`extension-pkg-allow-list`) instead of flagging every `etree` member.
+- Device XML is parsed with `lxml` because `ncclient` already depends on it; the parser disables entity resolution and network access, so a hostile reply cannot read local files or reach other hosts.
 
 **Consequences:** The same release gives the same module revisions over both protocols on both lab nodes (checked by the lab tests). The fixtures change when the lab tags are bumped and must be re-recorded then.
+
+## ADR-0024: Lab CLI-to-path mapping on srl2
+**Status:** Accepted
+
+**Context:** SPEC Phase 1.5 step 3 maps each catalog control to YANG paths by applying its CLI on a lab device and diffing config snapshots. It was pulled forward into Phase 1 so the Phase 1 catalog uses lab-proven paths. It is the only tool in Phases 0-2 that changes device config.
+
+**Decision:**
+
+- `invoke lab-map-controls` runs `development/lab_map_controls.py` in the dev container. It is hard-wired to `srl2` (`172.24.24.12`) and is not part of the app or of `yang-adapters`' `Adapter` API; `set_config` stays unimplemented.
+- CLI goes over SR Linux JSON-RPC on HTTPS (so the `http-management-disabled` control cannot cut the tool off), each batch in a private candidate. Before mapping, the tool generates a configuration checkpoint; after every control it reverts to it and stops unless a fresh snapshot equals the baseline. The checkpoint is cleared at the end.
+- Snapshots are gNMI `Get` (config, JSON_IETF) of `/` and `openconfig:/`. `yang_adapters.mapping.diff` turns two snapshots into canonical paths; added or removed subtrees are reported once at their root. List keys are inferred as the leading members that identify every entry (RFC 7950 defines keys first), which a reviewer confirms.
+- Controls live in `lab/mapping/controls.yml` with optional `precondition` CLI (to make a compliant lab non-compliant first) and `na` reasons. `{secret}` placeholders get random values per run. Results redact secret leaves and any encrypted or hashed value.
+
+**Consequences:** Mappings are reproducible from the repository, and the reviewed results feed the benchmark pack. Results are per SR Linux release and are regenerated when the lab tag changes.
+

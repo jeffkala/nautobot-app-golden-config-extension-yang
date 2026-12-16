@@ -1,0 +1,1 @@
+Added the `invoke lab-map-controls` task, which maps catalog controls to native and OpenConfig YANG paths on the SR Linux lab and reverts the node after each control.

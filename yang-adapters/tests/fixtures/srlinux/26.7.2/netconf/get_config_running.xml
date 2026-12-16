@@ -2074,7 +2074,7 @@
             <tls xmlns="urn:nokia.com:srlinux:linux:tls">
                 <profile>
                     <name>clab-profile</name>
-                    <key>$aes1$ATBPIbDPOPkx228=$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</key>
+                    <key>REDACTED</key>
                     <certificate>-----BEGIN CERTIFICATE-----
 MIIDvjCCAqagAwIBAgICBnowDQYJKoZIhvcNAQELBQAwUjELMAkGA1UEBhMCVVMx
 CTAHBgNVBAcTADEVMBMGA1UEChMMY29udGFpbmVybGFiMQkwBwYDVQQLEwAxFjAU
@@ -2215,7 +2215,7 @@ PXI=
                     <security-level>no-auth-no-priv</security-level>
                     <community-entry>
                         <name>RO-Community</name>
-                        <community>$aes1$AWBhClUwE5kHjW8=$dSULSk9h4BDmxPj4iU9JFg==</community>
+                        <community>REDACTED</community>
                     </community-entry>
                 </access-group>
                 <network-instance>

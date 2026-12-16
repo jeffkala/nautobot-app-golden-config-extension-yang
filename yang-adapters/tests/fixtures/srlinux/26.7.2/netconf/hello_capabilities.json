@@ -121,7 +121,7 @@
   "urn:ietf:params:netconf:capability:validate:1.1",
   "urn:ietf:params:netconf:capability:with-defaults:1.0?basic-mode=explicit&also-supported=report-all",
   "urn:ietf:params:netconf:capability:with-operational-defaults:1.0",
-  "urn:ietf:params:netconf:capability:yang-library:1.1?revision=2019-01-04&content-id=1li5lh1x1li5lhc{h2",
+  "urn:ietf:params:netconf:capability:yang-library:1.1?revision=2019-01-04&content-id=1li5lkjx1li5lku{h2",
   "urn:ietf:params:xml:ns:netconf:base:1.0?module=ietf-netconf&revision=2011-06-01&features=candidate,confirmed-commit,rollback-on-error,validate,startup,url&deviations=ietf-srl-deviations",
   "urn:ietf:params:xml:ns:yang:1?module=yang&revision=2017-02-20",
   "urn:ietf:params:xml:ns:yang:iana-if-type?module=iana-if-type&revision=2014-05-08",

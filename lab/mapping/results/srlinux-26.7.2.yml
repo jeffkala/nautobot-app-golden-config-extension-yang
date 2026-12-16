@@ -1,0 +1,314 @@
+---
+platform: "nokia_srl"
+software_version: "26.7.2"
+device: "srl2"
+controls:
+- id: "ssh-server-enabled"
+  title: "SSH server enabled, version 2 only"
+  cli:
+  - "set / system ssh-server mgmt admin-state enable"
+  native:
+  - path: "srl_nokia-system:system/srl_nokia-ssh:ssh-server[name=mgmt]/admin-state"
+    change: "changed"
+    before: "disable"
+    after: "enable"
+  openconfig:
+  - path: "openconfig-system:system/ssh-server/config/enable"
+    change: "changed"
+    before: false
+    after: true
+  status: "mapped"
+  notes: "SR Linux only implements SSHv2; there is no protocol-version knob."
+- id: "ssh-timeout-retries"
+  title: "SSH timeout and authentication retries"
+  cli:
+  - "set / system ssh-server mgmt timeout 600"
+  - "set / system aaa authentication password lockout-policy attempts 3"
+  native:
+  - path: "srl_nokia-system:system/srl_nokia-aaa:aaa/authentication/password"
+    change: "added"
+    after:
+      lockout-policy:
+        attempts: 3
+  - path: "srl_nokia-system:system/srl_nokia-ssh:ssh-server[name=mgmt]/timeout"
+    change: "added"
+    after: 600
+  openconfig:
+  - path: "openconfig-system:system/ssh-server/config/timeout"
+    change: "added"
+    after: 600
+  status: "mapped"
+- id: "telnet-disabled"
+  title: "Telnet disabled on management lines"
+  status: "not-applicable"
+  reason: "SR Linux has no Telnet server."
+- id: "aaa-login"
+  title: "AAA enabled for login"
+  cli:
+  - "set / system aaa authentication authentication-method [ tacacs local ]"
+  native:
+  - path: "srl_nokia-system:system/srl_nokia-aaa:aaa/authentication/authentication-method"
+    change: "changed"
+    before:
+    - "local"
+    after:
+    - "tacacs"
+    - "local"
+  openconfig:
+  - path: "openconfig-system:system/aaa/authentication/config/authentication-method"
+    change: "changed"
+    before:
+    - "local"
+    after:
+    - "tacacs"
+    - "local"
+  status: "mapped"
+- id: "tacacs-servers"
+  title: "TACACS+ servers configured"
+  cli:
+  - "set / system aaa server-group tacacs type tacacs"
+  - "set / system aaa server-group tacacs server 192.0.2.10 network-instance mgmt"
+  - "set / system aaa server-group tacacs server 192.0.2.10 tacacs secret-key {secret}"
+  native:
+  - path: "srl_nokia-system:system/srl_nokia-aaa:aaa/server-group[name=tacacs]"
+    change: "added"
+    after:
+      name: "tacacs"
+      type: "srl_nokia-aaa-types:tacacs"
+      server:
+      - address: "192.0.2.10"
+        network-instance: "mgmt"
+        tacacs:
+          secret-key: "REDACTED"
+  openconfig:
+  - path: "openconfig-system:system/aaa/server-groups/server-group[name=tacacs]"
+    change: "added"
+    after:
+      name: "tacacs"
+      config:
+        name: "tacacs"
+        type: "openconfig-aaa:TACACS"
+      servers:
+        server:
+        - address: "192.0.2.10"
+          config:
+            address: "192.0.2.10"
+          tacacs:
+            config:
+              secret-key: "REDACTED"
+  status: "mapped"
+- id: "local-credentials-hashed"
+  title: "Local credentials use strong hashed secrets"
+  cli:
+  - "set / system aaa authentication user gcyang-audit password {secret}"
+  native:
+  - path: "srl_nokia-system:system/srl_nokia-aaa:aaa/authentication/user"
+    change: "added"
+    after:
+    - username: "gcyang-audit"
+      password: "REDACTED"
+  openconfig:
+  - path: "openconfig-system:system/aaa/authentication/users"
+    change: "added"
+    after:
+      user:
+      - username: "gcyang-audit"
+        config:
+          username: "gcyang-audit"
+  status: "mapped"
+  notes: "SR Linux stores local passwords hashed; compare presence only."
+- id: "login-banner"
+  title: "Login banner configured"
+  cli:
+  - "set / system banner login-banner \"Authorized access only.\""
+  native:
+  - path: "srl_nokia-system:system/srl_nokia-system-banner:banner/login-banner"
+    change: "changed"
+    before: "................................................................\n:                  Welcome to Nokia SR Linux!\
+      \                  :\n:              Open Network OS for the NetOps era.             :\n:                          \
+      \                                    :\n:    This is a freely distributed official container image.    :\n:        \
+      \              Use it - Share it                       :\n:                                                        \
+      \      :\n: Get started: https://learn.srlinux.dev                       :\n: Container:   https://go.srlinux.dev/container-image\
+      \          :\n: Docs:        https://doc.srlinux.dev/26-7                    :\n: Rel. notes:  https://doc.srlinux.dev/rnn\
+      \                     :\n: YANG:        https://yang.srlinux.dev/26.7.2                 :\n: Discord:     https://go.srlinux.dev/discord\
+      \                  :\n: Contact:     https://go.srlinux.dev/contact-sales            :\n................................................................\n"
+    after: "Authorized access only."
+  openconfig:
+  - path: "openconfig-system:system/config/login-banner"
+    change: "changed"
+    before: "................................................................\n:                  Welcome to Nokia SR Linux!\
+      \                  :\n:              Open Network OS for the NetOps era.             :\n:                          \
+      \                                    :\n:    This is a freely distributed official container image.    :\n:        \
+      \              Use it - Share it                       :\n:                                                        \
+      \      :\n: Get started: https://learn.srlinux.dev                       :\n: Container:   https://go.srlinux.dev/container-image\
+      \          :\n: Docs:        https://doc.srlinux.dev/26-7                    :\n: Rel. notes:  https://doc.srlinux.dev/rnn\
+      \                     :\n: YANG:        https://yang.srlinux.dev/26.7.2                 :\n: Discord:     https://go.srlinux.dev/discord\
+      \                  :\n: Contact:     https://go.srlinux.dev/contact-sales            :\n................................................................\n"
+    after: "Authorized access only."
+  status: "mapped"
+- id: "ntp-servers"
+  title: "NTP servers configured"
+  cli:
+  - "set / system ntp admin-state enable"
+  - "set / system ntp network-instance mgmt"
+  - "set / system ntp server 192.0.2.1"
+  native:
+  - path: "srl_nokia-system:system/srl_nokia-ntp:ntp"
+    change: "added"
+    after:
+      admin-state: "enable"
+      network-instance: "mgmt"
+      server:
+      - address: "192.0.2.1"
+  openconfig:
+  - path: "openconfig-system:system/ntp"
+    change: "added"
+    after:
+      config:
+        enabled: true
+      servers:
+        server:
+        - address: "192.0.2.1"
+          config:
+            address: "192.0.2.1"
+  status: "mapped"
+- id: "ntp-authentication"
+  title: "NTP authentication enabled"
+  cli:
+  - "set / system ntp ntp-key 1 key-type NTP_AUTH_SHA256 key-value {secret}"
+  - "set / system ntp server 192.0.2.1 key-id 1"
+  native:
+  - path: "srl_nokia-system:system/srl_nokia-ntp:ntp/ntp-key"
+    change: "added"
+    after:
+    - key-id: 1
+      key-type: "srl_nokia-ntp:NTP_AUTH_SHA256"
+      key-value: "REDACTED"
+  - path: "srl_nokia-system:system/srl_nokia-ntp:ntp/server[address=192.0.2.1]/key-id"
+    change: "added"
+    after: 1
+  openconfig:
+  - path: "openconfig-system:system/ntp/ntp-keys"
+    change: "added"
+    after:
+      ntp-key:
+      - key-id: 1
+        config:
+          key-id: 1
+          key-type: "openconfig-system:NTP_AUTH_SHA256"
+          key-value: "REDACTED"
+  - path: "openconfig-system:system/ntp/servers/server[address=192.0.2.1]/config/key-id"
+    change: "added"
+    after: 1
+  status: "mapped"
+- id: "remote-syslog"
+  title: "Remote syslog servers configured"
+  cli:
+  - "set / system logging remote-server 192.0.2.20 transport udp remote-port 514 network-instance mgmt"
+  - "set / system logging remote-server 192.0.2.20 facility local6 priority match-above informational"
+  native:
+  - path: "srl_nokia-system:system/srl_nokia-logging:logging/remote-server"
+    change: "added"
+    after:
+    - host: "192.0.2.20"
+      transport: "udp"
+      remote-port: 514
+      network-instance: "mgmt"
+      facility:
+      - facility-name: "local6"
+        priority:
+          match-above: "informational"
+  openconfig:
+  - path: "openconfig-system:system/logging"
+    change: "added"
+    after:
+      remote-servers:
+        remote-server:
+        - host: "192.0.2.20"
+          config:
+            host: "192.0.2.20"
+            network-instance: "mgmt"
+            remote-port: 514
+          selectors:
+            selector:
+            - facility: "openconfig-system-logging:LOCAL6"
+              severity: "INFORMATIONAL"
+              config:
+                facility: "openconfig-system-logging:LOCAL6"
+                severity: "INFORMATIONAL"
+  status: "mapped"
+- id: "buffered-logging"
+  title: "Logging timestamps / buffered logging"
+  cli:
+  - "set / system logging buffer security facility auth priority match-above informational"
+  native:
+  - path: "srl_nokia-system:system/srl_nokia-logging:logging/buffer[buffer-name=security]"
+    change: "added"
+    after:
+      buffer-name: "security"
+      facility:
+      - facility-name: "auth"
+        priority:
+          match-above: "informational"
+  openconfig: []
+  status: "mapped"
+  notes: "SR Linux log formats (RSYSLOG_FileFormat) always carry timestamps."
+- id: "snmpv3-only"
+  title: "SNMPv3 only; no v1/v2c communities"
+  cli:
+  - "delete / system snmp access-group SNMPv2-RO-Community"
+  - "set / system snmp access-group gcyang-v3 security-level auth-priv"
+  - "set / system snmp access-group gcyang-v3 security-entry gcyang-snmp user gcyang-snmp"
+  - "set / system snmp access-group gcyang-v3 security-entry gcyang-snmp authentication protocol hmac-sha2-256 password {secret}"
+  - "set / system snmp access-group gcyang-v3 security-entry gcyang-snmp privacy protocol cfb128-aes-128 password {secret}"
+  native:
+  - path: "srl_nokia-system:system/srl_nokia-system-snmp:snmp/access-group[name=SNMPv2-RO-Community]"
+    change: "removed"
+    before:
+      name: "SNMPv2-RO-Community"
+      security-level: "no-auth-no-priv"
+      community-entry:
+      - name: "RO-Community"
+        community: "REDACTED"
+  - path: "srl_nokia-system:system/srl_nokia-system-snmp:snmp/access-group[name=gcyang-v3]"
+    change: "added"
+    after:
+      name: "gcyang-v3"
+      security-level: "auth-priv"
+      security-entry:
+      - name: "gcyang-snmp"
+        user: "gcyang-snmp"
+        authentication:
+          protocol: "hmac-sha2-256"
+          password: "REDACTED"
+        privacy:
+          protocol: "cfb128-aes-128"
+          password: "REDACTED"
+  openconfig: []
+  status: "mapped"
+- id: "http-management-disabled"
+  title: "HTTP/HTTPS management server disabled or restricted"
+  cli:
+  - "set / system json-rpc-server network-instance mgmt http admin-state disable"
+  native:
+  - path: "srl_nokia-system:system/srl_nokia-json-rpc:json-rpc-server/network-instance[name=mgmt]/http/admin-state"
+    change: "changed"
+    before: "enable"
+    after: "disable"
+  openconfig: []
+  status: "mapped"
+- id: "session-timeout"
+  title: "Session exec-timeout on lines"
+  cli:
+  - "set / system aaa authentication idle-timeout 600"
+  native:
+  - path: "srl_nokia-system:system/srl_nokia-aaa:aaa/authentication/idle-timeout"
+    change: "changed"
+    before: 7200
+    after: 600
+  openconfig: []
+  status: "mapped"
+- id: "legacy-services-disabled"
+  title: "Legacy services disabled (e.g. IP source-route)"
+  status: "not-applicable"
+  reason: "SR Linux has no IP source-route or similar legacy services to disable."

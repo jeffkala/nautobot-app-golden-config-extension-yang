@@ -16,6 +16,7 @@ import concurrent.futures
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
 import time
@@ -1277,6 +1278,19 @@ def lab_status(context):
         return
     _containerlab(context, f"inspect --topo {LAB_TOPOLOGY}")
     run_command(context, "python development/lab_reachability.py")
+
+
+@task(
+    help={"control": "Map only this control id from `lab/mapping/controls.yml`; repeat for several. (default: all)"},
+    iterable=["control"],
+)
+def lab_map_controls(context, control=None):
+    """Map catalog controls to YANG paths on srl2: apply each control's CLI, diff snapshots, revert."""
+    _use_lab_compose(context)
+    if not _lab_deployed(context):
+        raise Exit(f"Lab `{LAB_NAME}` is not deployed. Run `invoke lab-up` first.")
+    arguments = " ".join(shlex.quote(control_id) for control_id in control or [])
+    run_command(context, f"python development/lab_map_controls.py {arguments}".strip(), command_env=_lab_env())
 
 
 @task(

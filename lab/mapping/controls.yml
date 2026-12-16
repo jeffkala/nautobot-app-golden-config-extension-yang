@@ -1,0 +1,88 @@
+---
+# Control catalog (SPEC 13.3) with the SR Linux CLI used to map each control to YANG paths in the lab.
+# `invoke lab-map-controls` applies `precondition` (if any), snapshots, applies `cli`, snapshots again,
+# records the changed paths, and reverts srl2 to a checkpoint. `{secret}` is replaced with a random
+# value per run. Addresses are RFC 5737 documentation addresses.
+controls:
+- id: "ssh-server-enabled"
+  title: "SSH server enabled, version 2 only"
+  precondition:
+  - "set / system ssh-server mgmt admin-state disable"
+  cli:
+  - "set / system ssh-server mgmt admin-state enable"
+  notes: "SR Linux only implements SSHv2; there is no protocol-version knob."
+- id: "ssh-timeout-retries"
+  title: "SSH timeout and authentication retries"
+  cli:
+  - "set / system ssh-server mgmt timeout 600"
+  - "set / system aaa authentication password lockout-policy attempts 3"
+- id: "telnet-disabled"
+  title: "Telnet disabled on management lines"
+  na: "SR Linux has no Telnet server."
+- id: "aaa-login"
+  title: "AAA enabled for login"
+  precondition:
+  - "set / system aaa server-group tacacs type tacacs"
+  - "set / system aaa server-group tacacs server 192.0.2.10 network-instance mgmt"
+  - "set / system aaa server-group tacacs server 192.0.2.10 tacacs secret-key {secret}"
+  cli:
+  - "set / system aaa authentication authentication-method [ tacacs local ]"
+- id: "tacacs-servers"
+  title: "TACACS+ servers configured"
+  cli:
+  - "set / system aaa server-group tacacs type tacacs"
+  - "set / system aaa server-group tacacs server 192.0.2.10 network-instance mgmt"
+  - "set / system aaa server-group tacacs server 192.0.2.10 tacacs secret-key {secret}"
+- id: "local-credentials-hashed"
+  title: "Local credentials use strong hashed secrets"
+  cli:
+  - "set / system aaa authentication user gcyang-audit password {secret}"
+  notes: "SR Linux stores local passwords hashed; compare presence only."
+- id: "login-banner"
+  title: "Login banner configured"
+  cli:
+  - "set / system banner login-banner \"Authorized access only.\""
+- id: "ntp-servers"
+  title: "NTP servers configured"
+  cli:
+  - "set / system ntp admin-state enable"
+  - "set / system ntp network-instance mgmt"
+  - "set / system ntp server 192.0.2.1"
+- id: "ntp-authentication"
+  title: "NTP authentication enabled"
+  precondition:
+  - "set / system ntp admin-state enable"
+  - "set / system ntp network-instance mgmt"
+  - "set / system ntp server 192.0.2.1"
+  cli:
+  - "set / system ntp ntp-key 1 key-type NTP_AUTH_SHA256 key-value {secret}"
+  - "set / system ntp server 192.0.2.1 key-id 1"
+- id: "remote-syslog"
+  title: "Remote syslog servers configured"
+  cli:
+  - "set / system logging remote-server 192.0.2.20 transport udp remote-port 514 network-instance mgmt"
+  - "set / system logging remote-server 192.0.2.20 facility local6 priority match-above informational"
+- id: "buffered-logging"
+  title: "Logging timestamps / buffered logging"
+  cli:
+  - "set / system logging buffer security facility auth priority match-above informational"
+  notes: "SR Linux log formats (RSYSLOG_FileFormat) always carry timestamps."
+- id: "snmpv3-only"
+  title: "SNMPv3 only; no v1/v2c communities"
+  cli:
+  - "delete / system snmp access-group SNMPv2-RO-Community"
+  - "set / system snmp access-group gcyang-v3 security-level auth-priv"
+  - "set / system snmp access-group gcyang-v3 security-entry gcyang-snmp user gcyang-snmp"
+  - "set / system snmp access-group gcyang-v3 security-entry gcyang-snmp authentication protocol hmac-sha2-256 password {secret}"
+  - "set / system snmp access-group gcyang-v3 security-entry gcyang-snmp privacy protocol cfb128-aes-128 password {secret}"
+- id: "http-management-disabled"
+  title: "HTTP/HTTPS management server disabled or restricted"
+  cli:
+  - "set / system json-rpc-server network-instance mgmt http admin-state disable"
+- id: "session-timeout"
+  title: "Session exec-timeout on lines"
+  cli:
+  - "set / system aaa authentication idle-timeout 600"
+- id: "legacy-services-disabled"
+  title: "Legacy services disabled (e.g. IP source-route)"
+  na: "SR Linux has no IP source-route or similar legacy services to disable."

@@ -5,7 +5,7 @@ Run inside the Nautobot dev container while the lab is up (`invoke lab-up`):
     python yang-adapters/tests/fixtures/record_srlinux.py
 
 Credentials come from `NAUTOBOT_YANG_LAB_USERNAME` / `NAUTOBOT_YANG_LAB_PASSWORD`. Only device
-responses are written, with password values redacted; nothing here talks to devices outside the lab
+responses are written, with secret values (passwords, keys, SNMP communities) redacted; nothing here talks to devices outside the lab
 topology. The YANG library response is stored gzip-compressed because of its size.
 """
 
@@ -26,13 +26,17 @@ GNMI_PATHS = {"root": "/", "openconfig_system": "openconfig:/system"}
 
 
 REDACTED = "REDACTED"
-_PASSWORD_JSON = re.compile(r'("(?:[\w-]+:)?password": )"[^"]*"')
-_PASSWORD_XML = re.compile(r"(<password>)[^<]*(</password>)")
+_SECRET_LEAVES = "password|secret-key|key-value|community"
+_SECRET_JSON = re.compile(rf'("(?:[\w-]+:)?(?:{_SECRET_LEAVES})": )"[^"]*"')
+_SECRET_XML = re.compile(rf"(<({_SECRET_LEAVES})(?: [^>]*)?>)[^<]*(</\2>)")
+# Encrypted or hashed values (`$aes1$...`, `$y$...`) wherever they appear, such as a TLS profile `key`.
+_SECRET_VALUE = re.compile(r"\$[a-z0-9]{1,5}\$[^\"<\s]+")
 
 
 def _redact(content):
-    content = _PASSWORD_JSON.sub(rf'\1"{REDACTED}"', content)
-    return _PASSWORD_XML.sub(rf"\g<1>{REDACTED}\g<2>", content)
+    content = _SECRET_JSON.sub(rf'\1"{REDACTED}"', content)
+    content = _SECRET_XML.sub(rf"\g<1>{REDACTED}\g<3>", content)
+    return _SECRET_VALUE.sub(REDACTED, content)
 
 
 def _write(path, content):
