@@ -1,0 +1,94 @@
+---
+# Reviewed control catalog (SPEC 13.3), one canonical path per control and platform (SPEC 6.4).
+# Paths were proven on the SR Linux lab with `invoke lab-map-controls` (lab/mapping/results/) and confirmed
+# by review on 2026-12-16. `compare: "presence"` compares that a value is set, not the value (hashed secrets).
+controls:
+  - id: "ssh-server-enabled"
+    title: "SSH server enabled, version 2 only"
+    platforms:
+      nokia_srl:
+        path: "openconfig-system:system/ssh-server/config/enable"
+        notes: "SR Linux only implements SSHv2."
+  - id: "ssh-timeout"
+    title: "SSH idle timeout"
+    platforms:
+      nokia_srl:
+        path: "openconfig-system:system/ssh-server/config/timeout"
+  - id: "authentication-retries"
+    title: "Authentication retries (lockout after failed attempts)"
+    platforms:
+      nokia_srl:
+        path: "srl_nokia-system:system/srl_nokia-aaa:aaa/authentication/password/lockout-policy/attempts"
+        notes: "No OpenConfig equivalent."
+  - id: "telnet-disabled"
+    title: "Telnet disabled on management lines"
+    platforms:
+      nokia_srl:
+        not_applicable: "SR Linux has no Telnet server."
+  - id: "aaa-login"
+    title: "AAA enabled for login"
+    platforms:
+      nokia_srl:
+        path: "openconfig-system:system/aaa/authentication/config/authentication-method"
+  - id: "tacacs-servers"
+    title: "TACACS+ servers configured"
+    platforms:
+      nokia_srl:
+        path: "openconfig-system:system/aaa/server-groups"
+  - id: "local-credentials-hashed"
+    title: "Local credentials use strong hashed secrets"
+    platforms:
+      nokia_srl:
+        path: "openconfig-system:system/aaa/authentication/users"
+        compare: "presence"
+  - id: "login-banner"
+    title: "Login banner configured"
+    platforms:
+      nokia_srl:
+        path: "openconfig-system:system/config/login-banner"
+  - id: "ntp-servers"
+    title: "NTP servers configured"
+    platforms:
+      nokia_srl:
+        path: "openconfig-system:system/ntp/servers"
+        notes: "Includes each server's `key-id`."
+  - id: "ntp-authentication"
+    title: "NTP authentication enabled"
+    platforms:
+      nokia_srl:
+        path: "openconfig-system:system/ntp/ntp-keys"
+        compare: "presence"
+  - id: "remote-syslog"
+    title: "Remote syslog servers configured"
+    platforms:
+      nokia_srl:
+        path: "openconfig-system:system/logging/remote-servers"
+  - id: "buffered-logging"
+    title: "Logging timestamps / buffered logging"
+    platforms:
+      nokia_srl:
+        path: "srl_nokia-system:system/srl_nokia-logging:logging/buffer"
+        notes: "No OpenConfig equivalent; SR Linux log formats always carry timestamps."
+  - id: "snmpv3-only"
+    title: "SNMPv3 only; no v1/v2c communities"
+    platforms:
+      nokia_srl:
+        path: "srl_nokia-system:system/srl_nokia-system-snmp:snmp/access-group"
+        notes: "No OpenConfig equivalent."
+  - id: "http-management-disabled"
+    title: "HTTP/HTTPS management server disabled or restricted"
+    platforms:
+      nokia_srl:
+        path: "srl_nokia-system:system/srl_nokia-json-rpc:json-rpc-server/network-instance/http/admin-state"
+        notes: "No OpenConfig equivalent."
+  - id: "session-timeout"
+    title: "Session exec-timeout on lines"
+    platforms:
+      nokia_srl:
+        path: "srl_nokia-system:system/srl_nokia-aaa:aaa/authentication/idle-timeout"
+        notes: "No OpenConfig equivalent."
+  - id: "legacy-services-disabled"
+    title: "Legacy services disabled (e.g. IP source-route)"
+    platforms:
+      nokia_srl:
+        not_applicable: "SR Linux has no IP source-route or similar legacy services."

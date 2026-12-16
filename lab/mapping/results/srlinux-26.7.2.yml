@@ -19,17 +19,11 @@ controls:
     after: true
   status: "mapped"
   notes: "SR Linux only implements SSHv2; there is no protocol-version knob."
-- id: "ssh-timeout-retries"
-  title: "SSH timeout and authentication retries"
+- id: "ssh-timeout"
+  title: "SSH idle timeout"
   cli:
   - "set / system ssh-server mgmt timeout 600"
-  - "set / system aaa authentication password lockout-policy attempts 3"
   native:
-  - path: "srl_nokia-system:system/srl_nokia-aaa:aaa/authentication/password"
-    change: "added"
-    after:
-      lockout-policy:
-        attempts: 3
   - path: "srl_nokia-system:system/srl_nokia-ssh:ssh-server[name=mgmt]/timeout"
     change: "added"
     after: 600
@@ -37,6 +31,18 @@ controls:
   - path: "openconfig-system:system/ssh-server/config/timeout"
     change: "added"
     after: 600
+  status: "mapped"
+- id: "authentication-retries"
+  title: "Authentication retries (lockout after failed attempts)"
+  cli:
+  - "set / system aaa authentication password lockout-policy attempts 3"
+  native:
+  - path: "srl_nokia-system:system/srl_nokia-aaa:aaa/authentication/password"
+    change: "added"
+    after:
+      lockout-policy:
+        attempts: 3
+  openconfig: []
   status: "mapped"
 - id: "telnet-disabled"
   title: "Telnet disabled on management lines"
