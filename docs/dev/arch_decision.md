@@ -349,3 +349,22 @@ Both SR Linux tags publish `linux/amd64` and `linux/arm64` images, so the lab ru
 In-scope modules are those named in catalog paths, plus their deviation modules and import closure. Modules that only augment from outside a catalog path are not pulled in; catalog paths name augmenting modules where they occur.
 
 **Consequences:** Both lab releases compile with Nokia's OpenConfig deviations applied. That is what shows `openconfig-system:system/ntp/ntp-keys` as not supported on 25.10.5 and added in 26.7.2; without the deviations the two releases looked identical on the catalog. Fetching scope over one NETCONF session takes about 25 seconds per release on the lab.
+
+## ADR-0027: App data models: differences from SPEC section 5
+**Status:** Accepted
+
+**Context:** Implementing the seven SPEC section 5 models against Nautobot 3.2 conventions and MH-8 needed a few changes and additions.
+
+**Decision:**
+
+- `SchemaMember.deviations` is a list of module names, not an M2M to `YangModule`. Deviation modules are members of the same SchemaSet, so a name is unambiguous within the set and already part of its fingerprint. An M2M would need an explicit through model and would point at a module revision that the name already identifies.
+- New model `YangPlatformSetting` (one per Platform) holds the default protocol for YANG rules. Discovery sets it from the protocols that worked, preferring gNMI, then NETCONF, then RESTCONF. `overridden` marks a user's choice, which discovery then leaves alone. `YangRuleExtension.protocol` empty means "use this default" (MH-8).
+- `SchemaMember.in_scope` marks catalog-scope modules (SPEC 6.0); only those have source stored and compiled. `YangModule` rows outside the scope are inventory rows with empty `source` and `sha256`. `YangModule` is unique on `(name, revision, sha256)`, so a same-revision source change is a second row, listed by `conflicting_revisions`.
+- `SchemaSet` gains `compile_status = pending` (before the compile runs) and `missing_imports`, a list of module names.
+- `TrackedPath` gains `leaf_type`, used by the upgrade impact report to flag type changes.
+- `ModuleAdoption.review_detail` holds the path diff recorded for `needs_review`. `adopted_by`, `adopted_at` and `review_detail` are not editable: the view sets `adopted_by` when the status changes, and the model stamps `adopted_at`.
+- `SchemaBinding` uniqueness with an empty `device_type` is enforced in `clean()`, because the database treats NULLs as distinct.
+- `YangModule`, `SchemaSet`, `SchemaMember` and `TrackedPath` are written by discovery. Their UI and API offer read and delete only.
+- On delete: members, adoptions and tracked paths go with their SchemaSet; bindings go with their SoftwareVersion or DeviceType; `discovered_from` and `adopted_by` are cleared. Modules and SchemaSets in use are protected.
+
+**Consequences:** Deviation lookups ("what deviates X in this set") are a filter on member names. Protocol auto-selection has a place to live that a user can override without touching every rule.

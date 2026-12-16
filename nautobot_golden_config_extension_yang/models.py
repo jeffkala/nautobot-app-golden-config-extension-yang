@@ -1,0 +1,291 @@
+"""Models for Golden Config – YANG Extension."""
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.utils import timezone
+from nautobot.apps.constants import CHARFIELD_MAX_LENGTH
+from nautobot.apps.models import OrganizationalModel, PrimaryModel, extras_features
+from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
+
+from nautobot_golden_config_extension_yang.choices import (
+    AdoptionStatusChoices,
+    CompileStatusChoices,
+    ModuleOriginChoices,
+    NodeKindChoices,
+    ProtocolChoices,
+    TrackedPathStatusChoices,
+)
+
+# Canonical paths are indexed with their SchemaSet; 512 characters keeps the unique index within MySQL limits.
+PATH_MAX_LENGTH = 512
+
+
+@extras_features("custom_links", "custom_validators", "export_templates", "graphql", "webhooks")
+class YangModule(PrimaryModel):  # pylint: disable=too-many-ancestors
+    """One YANG module revision. Without a source it is an inventory row (outside the catalog scope)."""
+
+    name = models.CharField(max_length=CHARFIELD_MAX_LENGTH)
+    revision = models.CharField(max_length=10, blank=True, help_text="Latest revision date, YYYY-MM-DD.")
+    namespace = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    organization = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    sha256 = models.CharField(
+        max_length=64, blank=True, verbose_name="SHA-256", help_text="Hash of the source; empty without a source."
+    )
+    source = models.TextField(blank=True, help_text="YANG source text.")
+    origin = models.CharField(max_length=20, choices=ModuleOriginChoices, default=ModuleOriginChoices.DEVICE)
+
+    natural_key_field_names = ["name", "revision", "sha256"]
+
+    class Meta:
+        """Meta class."""
+
+        ordering = ["name", "-revision"]
+        unique_together = [["name", "revision", "sha256"]]
+        verbose_name = "YANG module"
+
+    def __str__(self):
+        """Return `name@revision`."""
+        return f"{self.name}@{self.revision}" if self.revision else self.name
+
+    @property
+    def conflicting_revisions(self):
+        """Other modules with the same name and revision but different source (MH-7)."""
+        if not self.sha256:
+            return YangModule.objects.none()
+        return (
+            YangModule.objects.filter(name=self.name, revision=self.revision)
+            .exclude(sha256__in=["", self.sha256])
+            .exclude(pk=self.pk)
+        )
+
+
+@extras_features("custom_links", "custom_validators", "export_templates", "graphql", "webhooks")
+class SchemaSet(PrimaryModel):  # pylint: disable=too-many-ancestors
+    """The module set one device advertises over one protocol, identified by its fingerprint."""
+
+    fingerprint = models.CharField(max_length=64, unique=True)
+    protocol = models.CharField(max_length=20, choices=ProtocolChoices)
+    discovered_at = models.DateTimeField(default=timezone.now)
+    # A SchemaSet outlives the device it was first read from; other devices on the same version still bind to it.
+    discovered_from = models.ForeignKey(
+        to="dcim.Device", on_delete=models.SET_NULL, null=True, blank=True, related_name="yang_schema_sets"
+    )
+    compile_status = models.CharField(max_length=20, choices=CompileStatusChoices, default=CompileStatusChoices.PENDING)
+    compile_log = models.TextField(blank=True)
+    missing_imports = models.JSONField(default=list, blank=True)
+
+    natural_key_field_names = ["fingerprint"]
+
+    class Meta:
+        """Meta class."""
+
+        ordering = ["-discovered_at"]
+        verbose_name = "schema set"
+
+    def __str__(self):
+        """Return protocol and short fingerprint."""
+        return f"{self.get_protocol_display()} {self.fingerprint[:12]}"
+
+
+class SchemaMember(OrganizationalModel):  # pylint: disable=too-many-ancestors
+    """A module in a SchemaSet, with the features and deviations the device applies to it."""
+
+    # Members, adoptions and tracked paths describe one SchemaSet and go with it.
+    schema_set = models.ForeignKey(to=SchemaSet, on_delete=models.CASCADE, related_name="members")
+    module = models.ForeignKey(to=YangModule, on_delete=models.PROTECT, related_name="memberships")
+    features = models.JSONField(default=list, blank=True)
+    deviations = models.JSONField(default=list, blank=True, help_text="Names of modules that deviate this one.")
+    is_import_only = models.BooleanField(default=False)
+    in_scope = models.BooleanField(default=False, help_text="Needed by a catalog path; source stored and compiled.")
+
+    is_dynamic_group_associable_model = False
+
+    natural_key_field_names = ["schema_set", "module"]
+
+    class Meta:
+        """Meta class."""
+
+        ordering = ["schema_set", "module"]
+        unique_together = [["schema_set", "module"]]
+
+    def __str__(self):
+        """Return module and SchemaSet."""
+        return f"{self.module} in {self.schema_set}"
+
+
+@extras_features("custom_links", "custom_validators", "export_templates", "graphql", "webhooks")
+class SchemaBinding(PrimaryModel):  # pylint: disable=too-many-ancestors
+    """Which SchemaSet a SoftwareVersion (optionally per DeviceType) runs over a protocol."""
+
+    # A binding only describes its SoftwareVersion and DeviceType; it goes with them.
+    software_version = models.ForeignKey(
+        to="dcim.SoftwareVersion", on_delete=models.CASCADE, related_name="yang_schema_bindings"
+    )
+    protocol = models.CharField(max_length=20, choices=ProtocolChoices)
+    device_type = models.ForeignKey(
+        to="dcim.DeviceType",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="yang_schema_bindings",
+        help_text="Only for hardware-specific deviations; empty applies to every device type.",
+    )
+    schema_set = models.ForeignKey(to=SchemaSet, on_delete=models.PROTECT, related_name="bindings")
+
+    natural_key_field_names = ["software_version", "protocol", "device_type"]
+
+    class Meta:
+        """Meta class."""
+
+        ordering = ["software_version", "protocol"]
+        unique_together = [["software_version", "protocol", "device_type"]]
+
+    def __str__(self):
+        """Return SoftwareVersion and protocol."""
+        return f"{self.software_version} ({self.get_protocol_display()})"
+
+    def clean(self):
+        """Enforce one binding per SoftwareVersion and protocol without a DeviceType (NULLs are not unique)."""
+        super().clean()
+        if self.device_type_id is None:
+            duplicates = SchemaBinding.objects.filter(
+                software_version=self.software_version_id, protocol=self.protocol, device_type__isnull=True
+            ).exclude(pk=self.pk)
+            if duplicates.exists():
+                raise ValidationError("A binding for this software version and protocol already exists.")
+
+
+class ModuleAdoption(OrganizationalModel):  # pylint: disable=too-many-ancestors
+    """Whether a module of a SchemaSet is used for rules (adopted) or ignored."""
+
+    schema_set = models.ForeignKey(to=SchemaSet, on_delete=models.CASCADE, related_name="adoptions")
+    module = models.ForeignKey(to=YangModule, on_delete=models.PROTECT, related_name="adoptions")
+    status = models.CharField(max_length=20, choices=AdoptionStatusChoices, default=AdoptionStatusChoices.DISCOVERED)
+    # Keep the adoption when the user who made it is removed.
+    adopted_by = models.ForeignKey(
+        to=settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="yang_module_adoptions",
+    )
+    adopted_at = models.DateTimeField(null=True, blank=True, editable=False)
+    note = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    review_detail = models.JSONField(
+        default=dict,
+        blank=True,
+        editable=False,
+        help_text="Path changes since the previous revision, when review is needed.",
+    )
+
+    is_dynamic_group_associable_model = False
+
+    natural_key_field_names = ["schema_set", "module"]
+
+    class Meta:
+        """Meta class."""
+
+        ordering = ["schema_set", "module"]
+        unique_together = [["schema_set", "module"]]
+
+    def __str__(self):
+        """Return module and status."""
+        return f"{self.module}: {self.get_status_display()}"
+
+    def save(self, *args, **kwargs):
+        """Stamp `adopted_at` when the status becomes adopted."""
+        if self.status == AdoptionStatusChoices.ADOPTED and self.adopted_at is None:
+            self.adopted_at = timezone.now()
+        super().save(*args, **kwargs)
+
+
+class TrackedPath(OrganizationalModel):  # pylint: disable=too-many-ancestors
+    """A catalog path in a SchemaSet and its verification probe result."""
+
+    schema_set = models.ForeignKey(to=SchemaSet, on_delete=models.CASCADE, related_name="tracked_paths")
+    canonical_path = models.CharField(max_length=PATH_MAX_LENGTH)
+    node_kind = models.CharField(max_length=20, choices=NodeKindChoices)
+    config = models.BooleanField(default=True)
+    leaf_type = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    status = models.CharField(
+        max_length=20, choices=TrackedPathStatusChoices, default=TrackedPathStatusChoices.ADVERTISED
+    )
+    last_checked = models.DateTimeField(null=True, blank=True)
+    detail = models.TextField(blank=True)
+
+    is_dynamic_group_associable_model = False
+
+    natural_key_field_names = ["schema_set", "canonical_path"]
+
+    class Meta:
+        """Meta class."""
+
+        ordering = ["schema_set", "canonical_path"]
+        unique_together = [["schema_set", "canonical_path"]]
+
+    def __str__(self):
+        """Return the path."""
+        return self.canonical_path
+
+
+@extras_features("custom_links", "custom_validators", "export_templates", "graphql", "webhooks")
+class YangRuleExtension(PrimaryModel):  # pylint: disable=too-many-ancestors
+    """YANG settings for a Golden Config JSON compliance rule (ADR-0004)."""
+
+    # The extension has no meaning without its Golden Config rule.
+    compliance_rule = models.OneToOneField(
+        to="nautobot_golden_config.ComplianceRule", on_delete=models.CASCADE, related_name="yang_extension"
+    )
+    canonical_path = models.CharField(max_length=PATH_MAX_LENGTH)
+    protocol = models.CharField(
+        max_length=20, choices=ProtocolChoices, blank=True, help_text="Empty uses the platform default."
+    )
+    gnmi_origin = models.CharField(
+        max_length=CHARFIELD_MAX_LENGTH, blank=True, verbose_name="gNMI origin", help_text="Empty derives it."
+    )
+    ignore_paths = models.JSONField(default=list, blank=True)
+    normalize_options = models.JSONField(default=dict, blank=True)
+
+    natural_key_field_names = ["compliance_rule"]
+
+    class Meta:
+        """Meta class."""
+
+        ordering = ["compliance_rule"]
+        verbose_name = "YANG rule extension"
+
+    def __str__(self):
+        """Return the rule and path."""
+        return f"{self.compliance_rule}: {self.canonical_path}"
+
+    def clean(self):
+        """YANG rules extend JSON compliance rules only."""
+        super().clean()
+        if self.compliance_rule_id and self.compliance_rule.config_type != ComplianceRuleConfigTypeChoice.TYPE_JSON:
+            raise ValidationError({"compliance_rule": "YANG rules extend compliance rules with config type JSON."})
+
+
+@extras_features("custom_links", "custom_validators", "export_templates", "graphql", "webhooks")
+class YangPlatformSetting(PrimaryModel):  # pylint: disable=too-many-ancestors
+    """The protocol used for a platform's YANG rules, set by discovery unless overridden (MH-8)."""
+
+    # A platform setting has no meaning without its platform.
+    platform = models.OneToOneField(to="dcim.Platform", on_delete=models.CASCADE, related_name="yang_setting")
+    default_protocol = models.CharField(max_length=20, choices=ProtocolChoices)
+    overridden = models.BooleanField(
+        default=False, help_text="Set by a user; discovery no longer changes the default protocol."
+    )
+
+    natural_key_field_names = ["platform"]
+
+    class Meta:
+        """Meta class."""
+
+        ordering = ["platform"]
+        verbose_name = "YANG platform setting"
+
+    def __str__(self):
+        """Return platform and protocol."""
+        return f"{self.platform}: {self.get_default_protocol_display()}"

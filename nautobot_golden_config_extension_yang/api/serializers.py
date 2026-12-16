@@ -1,0 +1,94 @@
+"""API serializers for nautobot_golden_config_extension_yang."""
+
+from nautobot.apps.api import NautobotModelSerializer, TaggedModelSerializerMixin
+from rest_framework import serializers
+
+from nautobot_golden_config_extension_yang import models
+
+
+class YangModuleSerializer(NautobotModelSerializer, TaggedModelSerializerMixin):  # pylint: disable=too-many-ancestors
+    """YangModule serializer."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.YangModule
+        fields = "__all__"
+
+
+class SchemaSetSerializer(NautobotModelSerializer, TaggedModelSerializerMixin):  # pylint: disable=too-many-ancestors
+    """SchemaSet serializer."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.SchemaSet
+        fields = "__all__"
+
+
+class SchemaMemberSerializer(NautobotModelSerializer):  # pylint: disable=too-many-ancestors
+    """SchemaMember serializer."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.SchemaMember
+        fields = "__all__"
+
+
+class SchemaBindingSerializer(NautobotModelSerializer, TaggedModelSerializerMixin):  # pylint: disable=too-many-ancestors
+    """SchemaBinding serializer."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.SchemaBinding
+        fields = "__all__"
+        # Uniqueness with a nullable device_type is enforced in SchemaBinding.clean().
+        validators = []
+
+
+class ModuleAdoptionSerializer(NautobotModelSerializer):  # pylint: disable=too-many-ancestors
+    """ModuleAdoption serializer."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.ModuleAdoption
+        fields = "__all__"
+
+
+class TrackedPathSerializer(NautobotModelSerializer):  # pylint: disable=too-many-ancestors
+    """TrackedPath serializer."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.TrackedPath
+        fields = "__all__"
+
+
+class YangRuleExtensionSerializer(NautobotModelSerializer, TaggedModelSerializerMixin):  # pylint: disable=too-many-ancestors
+    """YangRuleExtension serializer."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.YangRuleExtension
+        fields = "__all__"
+
+    def validate_ignore_paths(self, value):
+        """Require a list of paths; drop empty entries, which CSV import produces for an empty list."""
+        if not isinstance(value, list) or not all(isinstance(path, str) for path in value):
+            raise serializers.ValidationError("Expected a list of path strings.")
+        return [path for path in value if path]
+
+
+class YangPlatformSettingSerializer(NautobotModelSerializer, TaggedModelSerializerMixin):  # pylint: disable=too-many-ancestors
+    """YangPlatformSetting serializer."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.YangPlatformSetting
+        fields = "__all__"

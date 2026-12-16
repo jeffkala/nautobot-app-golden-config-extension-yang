@@ -5,16 +5,18 @@ from django.urls import path
 from django.views.generic import RedirectView
 from nautobot.apps.urls import NautobotUIViewSetRouter
 
-# Uncomment the following line if you have views to import
-# from nautobot_golden_config_extension_yang import views
-
+from nautobot_golden_config_extension_yang import views
 
 app_name = "nautobot_golden_config_extension_yang"
 router = NautobotUIViewSetRouter()
-
-# Here is an example of how to register a viewset, you will want to replace views.GoldenConfigExtensionYangUIViewSet with your viewset
-# router.register("nautobot_golden_config_extension_yang", views.GoldenConfigExtensionYangUIViewSet)
-
+router.register("yang-modules", views.YangModuleUIViewSet)
+router.register("schema-sets", views.SchemaSetUIViewSet)
+router.register("schema-members", views.SchemaMemberUIViewSet)
+router.register("schema-bindings", views.SchemaBindingUIViewSet)
+router.register("module-adoptions", views.ModuleAdoptionUIViewSet)
+router.register("tracked-paths", views.TrackedPathUIViewSet)
+router.register("yang-rule-extensions", views.YangRuleExtensionUIViewSet)
+router.register("yang-platform-settings", views.YangPlatformSettingUIViewSet)
 
 urlpatterns = [
     path(

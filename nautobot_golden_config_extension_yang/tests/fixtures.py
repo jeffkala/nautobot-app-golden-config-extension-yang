@@ -1,0 +1,101 @@
+"""Create fixtures for tests."""
+
+from django.contrib.contenttypes.models import ContentType
+from nautobot.dcim.models import DeviceType, Manufacturer, Platform, SoftwareVersion
+from nautobot.extras.models import Status
+from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
+from nautobot_golden_config.models import ComplianceFeature, ComplianceRule
+
+from nautobot_golden_config_extension_yang import choices, models
+
+
+def create_platforms():
+    """Three platforms, each with one software version and a JSON compliance rule."""
+    manufacturer, _ = Manufacturer.objects.get_or_create(name="Nokia")
+    status = Status.objects.get_for_model(SoftwareVersion).first()
+    if status is None:
+        status = Status.objects.create(name="Active")
+        status.content_types.add(ContentType.objects.get_for_model(SoftwareVersion))
+    feature, _ = ComplianceFeature.objects.get_or_create(name="ntp", slug="ntp")
+    DeviceType.objects.get_or_create(manufacturer=manufacturer, model="7220 IXR-D2L")
+    for name, version in (("nokia_srl", "26.7.2"), ("nokia_srl_old", "25.10.5"), ("nokia_srl_lab", "25.3.1")):
+        platform = Platform.objects.create(name=name, manufacturer=manufacturer)
+        SoftwareVersion.objects.create(platform=platform, version=version, status=status)
+        ComplianceRule.objects.create(
+            feature=feature, platform=platform, config_type=ComplianceRuleConfigTypeChoice.TYPE_JSON
+        )
+
+
+def create_modules():
+    """Four module revisions; two share a name and revision with different source."""
+    for name, revision, namespace, sha256 in (
+        ("openconfig-system", "2024-09-24", "http://openconfig.net/yang/system", "a" * 64),
+        ("openconfig-system", "2024-09-24", "http://openconfig.net/yang/system", "b" * 64),
+        ("srl_nokia-system", "2025-10-31", "urn:nokia.com:srlinux:general:system", ""),
+        ("openconfig-types", "2019-04-16", "http://openconfig.net/yang/openconfig-types", "c" * 64),
+    ):
+        models.YangModule.objects.create(
+            name=name,
+            revision=revision,
+            namespace=namespace,
+            sha256=sha256,
+            source=f"module {name} {{}}" * bool(sha256),
+        )
+
+
+def create_schema_sets():
+    """Three SchemaSets with members, adoptions and tracked paths."""
+    create_modules()
+    modules = list(models.YangModule.objects.order_by("namespace", "sha256"))
+    for index, protocol in enumerate(
+        (choices.ProtocolChoices.GNMI, choices.ProtocolChoices.NETCONF, choices.ProtocolChoices.RESTCONF)
+    ):
+        schema_set = models.SchemaSet.objects.create(
+            fingerprint=f"{index}" * 64, protocol=protocol, compile_status=choices.CompileStatusChoices.OK
+        )
+        module = modules[index]
+        models.SchemaMember.objects.create(schema_set=schema_set, module=module, in_scope=index == 0)
+        models.ModuleAdoption.objects.create(schema_set=schema_set, module=module)
+        models.TrackedPath.objects.create(
+            schema_set=schema_set,
+            canonical_path=f"openconfig-system:system/ntp/servers{index}",
+            node_kind=choices.NodeKindChoices.LIST,
+        )
+
+
+def create_all():
+    """Everything the model, filter, API and view tests use."""
+    create_platforms()
+    create_schema_sets()
+    schema_sets = list(models.SchemaSet.objects.order_by("fingerprint"))
+    for index, version in enumerate(SoftwareVersion.objects.order_by("version")):
+        models.SchemaBinding.objects.create(
+            software_version=version, protocol=choices.ProtocolChoices.GNMI, schema_set=schema_sets[index]
+        )
+        models.YangPlatformSetting.objects.create(
+            platform=version.platform, default_protocol=choices.ProtocolChoices.GNMI, overridden=index == 0
+        )
+    for index, rule in enumerate(ComplianceRule.objects.all()):
+        models.YangRuleExtension.objects.create(
+            compliance_rule=rule, canonical_path=f"openconfig-system:system/ntp/servers{index}"
+        )
+
+
+def create_spares():
+    """Modules and SchemaSets nothing refers to, for the delete tests."""
+    for index in range(3):
+        models.YangModule.objects.create(name=f"spare-module-{index}", revision="2025-01-01")
+        models.SchemaSet.objects.create(
+            fingerprint=f"spare{index}".ljust(64, "0"), protocol=choices.ProtocolChoices.GNMI
+        )
+
+
+def unused_adoption_pairs():
+    """`(schema_set, module)` pairs that have no adoption yet."""
+    taken = set(models.ModuleAdoption.objects.values_list("schema_set", "module"))
+    return [
+        (schema_set, module)
+        for schema_set in models.SchemaSet.objects.order_by("fingerprint")
+        for module in models.YangModule.objects.order_by("name", "sha256")
+        if (schema_set.pk, module.pk) not in taken
+    ]
