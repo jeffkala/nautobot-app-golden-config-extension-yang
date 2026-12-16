@@ -1,0 +1,1 @@
+Excluded the containerlab runtime directory from the Docker build context so the dev image builds while the lab is running.
