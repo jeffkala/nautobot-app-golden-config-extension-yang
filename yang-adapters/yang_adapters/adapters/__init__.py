@@ -11,6 +11,8 @@ from yang_adapters.adapters.base import (
     RawResponse,
     SetResult,
 )
+from yang_adapters.adapters.gnmi import GnmiAdapter
+from yang_adapters.adapters.netconf import NetconfAdapter
 
 __all__ = [
     "Adapter",
@@ -19,6 +21,8 @@ __all__ = [
     "DiscoveredModule",
     "DiscoveredModules",
     "Encoding",
+    "GnmiAdapter",
+    "NetconfAdapter",
     "ProtocolName",
     "RawResponse",
     "SetResult",

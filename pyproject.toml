@@ -76,6 +76,8 @@ all = [
 # Include the pylint_django plugin to avoid spurious warnings about Django patterns
 load-plugins = "pylint_django, pylint_nautobot"
 ignore = ".venv"
+# lxml is a C extension; let pylint introspect it instead of flagging every `etree` member.
+extension-pkg-allow-list = "lxml"
 
 [tool.pylint.basic]
 # No docstrings required for private methods (Pylint default), or for test_ functions, or for inner Meta classes.

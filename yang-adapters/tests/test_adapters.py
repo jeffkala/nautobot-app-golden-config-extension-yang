@@ -1,0 +1,107 @@
+import gzip
+import json
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from ncclient.operations.rpc import RPCError
+from yang_adapters.adapters import Adapter, GnmiAdapter, NetconfAdapter
+
+FIXTURES = Path(__file__).parent / "fixtures" / "srlinux" / "26.7.2"
+
+
+def _gnmi_client(capabilities=None, get=None):
+    client = mock.MagicMock()
+    client.__enter__.return_value = client
+    client.capabilities.return_value = capabilities
+    client.get.return_value = get
+    return client
+
+
+def _netconf_session(capabilities=(), get_xml="", get_config_xml=""):
+    session = mock.MagicMock()
+    session.__enter__.return_value = session
+    session.server_capabilities = list(capabilities)
+    session.get.return_value = mock.Mock(data_xml=get_xml)
+    session.get_config.return_value = mock.Mock(data_xml=get_config_xml)
+    return session
+
+
+class TestGnmiAdapter(unittest.TestCase):
+    def setUp(self):
+        self.adapter = GnmiAdapter("192.0.2.1", "user", "pass")
+
+    def test_is_adapter(self):
+        self.assertIsInstance(self.adapter, Adapter)
+
+    @mock.patch("yang_adapters.adapters.gnmi.gNMIclient")
+    def test_discover(self, client_class):
+        capabilities = json.loads((FIXTURES / "gnmi" / "capabilities.json").read_text())
+        client_class.return_value = _gnmi_client(capabilities=capabilities)
+        discovered = self.adapter.discover()
+        self.assertEqual(discovered.protocol, "gnmi")
+        self.assertEqual(len(discovered.modules), len(capabilities["supported_models"]))
+        self.assertEqual(client_class.call_args.kwargs["target"], ("192.0.2.1", 57400))
+
+    @mock.patch("yang_adapters.adapters.gnmi.gNMIclient")
+    def test_get_config_one_request_with_origins(self, client_class):
+        fixture = json.loads((FIXTURES / "gnmi" / "get_config_openconfig_system.json").read_text())
+        client = client_class.return_value = _gnmi_client(get=fixture)
+        response = self.adapter.get_config(
+            ["openconfig-system:system/config/login-banner", "srl_nokia-system:system/srl_nokia-ntp:ntp"]
+        )
+        client.get.assert_called_once_with(
+            path=["openconfig:/system/config/login-banner", "/system/ntp"], datatype="config", encoding="json_ietf"
+        )
+        self.assertEqual(response.encoding, "json_ietf")
+        self.assertEqual(json.loads(response.data), fixture)
+
+    def test_no_schema_source_and_no_set(self):
+        self.assertIsNone(self.adapter.fetch_schema("openconfig-system", None))
+        with self.assertRaises(NotImplementedError):
+            self.adapter.set_config([], dry_run=True)
+
+
+class TestNetconfAdapter(unittest.TestCase):
+    def setUp(self):
+        self.adapter = NetconfAdapter("192.0.2.1", "user", "pass")
+        self.yang_library = gzip.decompress((FIXTURES / "netconf" / "yang_library.xml.gz").read_bytes()).decode()
+
+    def test_is_adapter(self):
+        self.assertIsInstance(self.adapter, Adapter)
+
+    @mock.patch("yang_adapters.adapters.netconf.manager.connect")
+    def test_discover(self, connect):
+        capabilities = json.loads((FIXTURES / "netconf" / "hello_capabilities.json").read_text())
+        connect.return_value = _netconf_session(capabilities, get_xml=self.yang_library)
+        discovered = self.adapter.discover()
+        self.assertEqual(discovered.protocol, "netconf")
+        self.assertIn("urn:ietf:params:netconf:capability:candidate:1.0", discovered.server_info["capabilities"])
+        self.assertEqual(connect.call_args.kwargs["port"], 830)
+
+    @mock.patch("yang_adapters.adapters.netconf.manager.connect")
+    def test_get_config_discovers_namespaces_then_filters(self, connect):
+        discovery_session = _netconf_session(get_xml=self.yang_library)
+        config_session = _netconf_session(get_config_xml="<data/>")
+        connect.side_effect = [discovery_session, config_session]
+        response = self.adapter.get_config(["srl_nokia-system:system/srl_nokia-ntp:ntp"])
+        config_session.get_config.assert_called_once_with(
+            source="running",
+            filter='<filter xmlns="urn:ietf:params:xml:ns:netconf:base:1.0" type="subtree">'
+            '<system xmlns="urn:nokia.com:srlinux:general:system"><ntp xmlns="urn:nokia.com:srlinux:linux:ntp"/></system>'
+            "</filter>",
+        )
+        self.assertEqual((response.encoding, response.data), ("xml", b"<data/>"))
+
+    @mock.patch("yang_adapters.adapters.netconf.manager.connect")
+    def test_fetch_schema(self, connect):
+        session = connect.return_value = _netconf_session()
+        session.get_schema.return_value = mock.Mock(data="module srl_nokia-ntp {}")
+        self.assertEqual(self.adapter.fetch_schema("srl_nokia-ntp", "2024-01-01"), "module srl_nokia-ntp {}")
+        session.get_schema.assert_called_once_with("srl_nokia-ntp", version="2024-01-01")
+        session.get_schema.side_effect = RPCError(mock.MagicMock())
+        self.assertIsNone(self.adapter.fetch_schema("missing", None))
+
+    def test_no_set(self):
+        with self.assertRaises(NotImplementedError):
+            self.adapter.set_config([], dry_run=False)

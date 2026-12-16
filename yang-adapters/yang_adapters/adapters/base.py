@@ -20,6 +20,7 @@ class DiscoveredModule:
     organization: str | None = None
     features: tuple[str, ...] = ()
     deviations: tuple[str, ...] = ()
+    import_only: bool = False
 
 
 @dataclass(frozen=True)

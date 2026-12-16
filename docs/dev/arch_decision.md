@@ -282,3 +282,19 @@ Both SR Linux tags publish `linux/amd64` and `linux/arm64` images, so the lab ru
 
 **Consequences:** No `.env` file is committed and the lab works from a fresh clone. Bumping a pin is a one-line topology change.
 
+
+## ADR-0023: Read-only gNMI and NETCONF adapters, canonical paths and lab fixtures
+**Status:** Accepted
+
+**Context:** Phase 1 needs schema discovery and config reads over gNMI and NETCONF, checked against the SR Linux lab (25.10.5 and 26.7.2) before any app code depends on them.
+
+**Decision:**
+
+- `yang-adapters` uses `pygnmi` (0.8.x) for gNMI and `ncclient` (0.7.x) for NETCONF. `ncclient` is already in the Nautobot dependency tree; `pygnmi` is new. The app reaches them only through `GnmiAdapter` / `NetconfAdapter`. `set_config` raises `NotImplementedError` until remediation.
+- Canonical paths use the RESTCONF api-path style (`module:node/child[key=value]`, module repeated only where it changes). gNMI paths drop the module names and take origin `openconfig` for `openconfig-*` modules and the native origin otherwise; SR Linux returns an empty native `/system/ntp` and the OpenConfig tree only under that origin.
+- NETCONF reads send one `get-config` with a complete `<filter type="subtree">` element, because paths from several modules give several roots and ncclient's tuple form accepts only one. Namespaces come from the device's own YANG library.
+- NETCONF discovery reads RFC 8525 `/yang-library` and keeps the module-set the running datastore maps to, including import-only modules. gNMI discovery reads `CapabilityResponse`; SR Linux reports model names as `<namespace>:<module>`. The schema fingerprint is a sha256 over protocol and each module's name, revision, features, deviations and import-only flag.
+- Device responses from both lab tags are recorded as fixtures by `yang-adapters/tests/fixtures/record_srlinux.py`, with password values redacted and the 4-5 MB YANG library replies gzip-compressed. Unit tests run against fixtures; live tests run only with `GC_EXTENSION_YANG_LAB=1`.
+- pylint introspects `lxml` (`extension-pkg-allow-list`) instead of flagging every `etree` member.
+
+**Consequences:** The same release gives the same module revisions over both protocols on both lab nodes (checked by the lab tests). The fixtures change when the lab tags are bumped and must be re-recorded then.
