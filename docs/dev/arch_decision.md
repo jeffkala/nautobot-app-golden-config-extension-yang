@@ -187,7 +187,7 @@ Decisions that shape this app and the `yang-adapters` library. Format: Context Â
 
 Both SR Linux tags publish `linux/amd64` and `linux/arm64` images, so the lab runs natively on Apple Silicon.
 
-**Consequences:** The SR Linux tags live in `lab/.env`; changing them changes the SoftwareVersions the lab seeds. GC 3.1.0 is the floor for the GC source read in SPEC 9.4 (Phase 1).
+**Consequences:** The SR Linux tags are pinned in `lab/topology.clab.yml` (ADR-0022); changing them changes the SoftwareVersions the lab seeds. GC 3.1.0 is the floor for the GC source read in SPEC 9.4 (Phase 1).
 
 ---
 
@@ -270,3 +270,15 @@ Both SR Linux tags publish `linux/amd64` and `linux/arm64` images, so the lab ru
 - **Docs**: content replaces template placeholders; `dev/prior_art.md` is added to the Developer Guide; release notes start at `version_0.1.md` to match version `0.1.0a0`.
 
 **Consequences:** Template updates can be applied by re-baking and re-applying this list.
+
+---
+
+## ADR-0022: SR Linux tags are pinned in the topology, not a committed `lab/.env`
+**Status:** Accepted (supersedes the `lab/.env` wording in SPEC 14.2)
+
+**Context:** SPEC 14.2 places the SR Linux tag pins in `lab/.env`. The template `.gitignore` ignores `.env` files and the NTC security standard forbids committing them, but CI's lab job needs the pins in the repository.
+
+**Decision:** Pin the tags as defaults in `lab/topology.clab.yml` (`${SRL_TAG:=26.7.2}`, `${SRL_TAG_PREVIOUS:=25.10.5}`). `lab/.env` remains optional and gitignored, for local overrides only; the containerlab service loads it when present, and the lab tasks read the same defaults and overrides to seed matching SoftwareVersions.
+
+**Consequences:** No `.env` file is committed and the lab works from a fresh clone. Bumping a pin is a one-line topology change.
+

@@ -30,7 +30,9 @@ services:
     network_mode: "host"
     pid: "host"
     env_file:
-      - "../lab/.env"
+      # Optional local override of the SR Linux tags pinned in lab/topology.clab.yml.
+      - path: "../lab/.env"
+        required: false
     # containerlab passes host paths to the Docker daemon, so the lab directory is
     # mounted at its own absolute path (set by the invoke lab tasks).
     working_dir: "${GC_YANG_LAB_DIR:-/lab}"

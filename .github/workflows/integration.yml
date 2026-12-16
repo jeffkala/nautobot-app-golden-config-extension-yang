@@ -1,0 +1,53 @@
+---
+name: "Lab Integration Tests"
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+on:  # yamllint disable-line rule:truthy rule:comments
+  pull_request:
+    branches:
+      - "main"
+  workflow_dispatch:
+
+env:
+  APP_NAME: "golden-config-extension-yang"
+
+jobs:
+  integration:
+    runs-on: "ubuntu-latest"
+    env:
+      INVOKE_NAUTOBOT_GOLDEN_CONFIG_EXTENSION_YANG_PYTHON_VER: "3.12"
+      INVOKE_NAUTOBOT_GOLDEN_CONFIG_EXTENSION_YANG_NAUTOBOT_VER: "3.2.11"
+    steps:
+      - name: "Check out repository code"
+        uses: "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"  # v4
+      - name: "Setup environment"
+        uses: "networktocode/gh-action-setup-poetry-environment@c31e438e32194e3ef5779152713dd570f2dfc511"  # v7
+        with:
+          poetry-version: "2.1.3"
+      - name: "Constrain Nautobot version and regenerate lock file"
+        env:
+          INVOKE_NAUTOBOT_GOLDEN_CONFIG_EXTENSION_YANG_LOCAL: "true"
+        run: "poetry run invoke lock --constrain-nautobot-ver --constrain-python-ver=3.12"
+      - name: "Set up Docker Buildx"
+        id: "buildx"
+        uses: "docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2"  # v3.10.0
+      - name: "Build"
+        uses: "docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25"  # v5.4.0
+        with:
+          builder: "${{ steps.buildx.outputs.name }}"
+          context: "./"
+          push: false
+          load: true
+          tags: "${{ env.APP_NAME }}/nautobot:3.2.11-py3.12"
+          file: "./development/Dockerfile"
+          cache-from: "type=gha,scope=3.2.11-py3.12"
+          cache-to: "type=gha,scope=3.2.11-py3.12"
+          build-args: |
+            NAUTOBOT_VER=3.2.11
+            PYTHON_VER=3.12
+            CI=true
+      - name: "Copy credentials"
+        run: "cp development/creds.example.env development/creds.env"
+      - name: "Run lab integration tests"
+        run: "poetry run invoke integration-tests"

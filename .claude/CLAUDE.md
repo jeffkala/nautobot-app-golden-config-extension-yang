@@ -10,14 +10,14 @@
 Single repo (ADR-0012). The repo root is the Nautobot app, in the cookiecutter template layout.
 - `nautobot_golden_config_extension_yang/` — the Nautobot app package (min Nautobot 3.2.11), created with the `ntc-claude` skill. Depends on `yang-adapters`, `nautobot-golden-config`, `nautobot-plugin-nornir`.
 - `yang-adapters/` — plain Python library subfolder with its own `pyproject.toml` (no Django imports, ever), installed into the app as a Poetry path dependency. Protocol adapters, discovery, libyang schema/normalization, path translation, diff.
-- `lab/` — SR Linux containerlab topology (`topology.clab.yml`, 2 nodes), startup configs, pinned image tag in `.env`.
+- `lab/` — SR Linux containerlab topology (`topology.clab.yml`, 2 nodes, SR Linux tags pinned there as defaults; optional gitignored `lab/.env` overrides them, ADR-0022), startup configs.
 - `development/docker-compose.clab.yml` — compose add-on that runs containerlab as a container.
 
 ## Commands
 - App dev stack: `invoke build`, `invoke start`, `invoke tests` (from the generated tasks.py)
 - App tests: `invoke unittest` / `invoke tests` (Django `unittest` via `nautobot-server test`, per the template)
 - Library tests: `invoke unittest-adapters` (runs `python -m unittest discover` for `yang-adapters/` in the dev container); lint the library with `invoke pylint --target yang-adapters/yang_adapters --recursive`
-- Lab: `invoke lab-up` / `invoke lab-down [--keep-objects]` / `invoke lab-status` (SPEC 14.2). Needs `lab/.env` (SR Linux tags) and `NAUTOBOT_YANG_LAB_USERNAME`/`NAUTOBOT_YANG_LAB_PASSWORD` in `development/creds.env`. Lab nodes: `srl1` 172.24.24.11 (previous tag), `srl2` 172.24.24.12 (current tag).
+- Lab: `invoke lab-up` / `invoke lab-down [--keep-objects]` / `invoke lab-status` (SPEC 14.2). Needs `NAUTOBOT_YANG_LAB_USERNAME`/`NAUTOBOT_YANG_LAB_PASSWORD` in `development/creds.env`. Lab nodes: `srl1` 172.24.24.11 (previous tag), `srl2` 172.24.24.12 (current tag).
 - Integration tests: `invoke integration-tests` (brings up the SR Linux lab, runs the `tests/integration/` suites with `GC_EXTENSION_YANG_LAB=1`, tears down unless `--keep-lab`)
 
 ## How to work (SPEC 16)

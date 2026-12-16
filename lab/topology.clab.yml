@@ -1,7 +1,8 @@
 ---
 # Two SR Linux nodes for development and integration tests (SPEC 14.2).
-# Image tags come from lab/.env; srl1 runs the previous release so the
-# upgrade impact report (MH-7) always has two versions to compare.
+# The SR Linux tags below are the pinned defaults (ADR-0022); an optional, gitignored
+# lab/.env can override SRL_TAG / SRL_TAG_PREVIOUS locally. srl1 runs the previous
+# release so the upgrade impact report (MH-7) always has two versions to compare.
 name: "gcyang"
 
 mgmt:
@@ -16,12 +17,12 @@ topology:
   nodes:
     srl1:
       kind: "nokia_srlinux"
-      image: "ghcr.io/nokia/srlinux:${SRL_TAG_PREVIOUS}"
+      image: "ghcr.io/nokia/srlinux:${SRL_TAG_PREVIOUS:=25.10.5}"
       mgmt-ipv4: "172.24.24.11"
       startup-config: "configs/srl1.cfg"
     srl2:
       kind: "nokia_srlinux"
-      image: "ghcr.io/nokia/srlinux:${SRL_TAG}"
+      image: "ghcr.io/nokia/srlinux:${SRL_TAG:=26.7.2}"
       mgmt-ipv4: "172.24.24.12"
       startup-config: "configs/srl2.cfg"
   links:

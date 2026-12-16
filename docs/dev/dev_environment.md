@@ -484,7 +484,7 @@ The repository includes a two-node Nokia SR Linux lab (`lab/topology.clab.yml`) 
 #### Lab Prerequisites
 
 - A built dev image (`invoke build`).
-- `lab/.env` pinning the SR Linux image tags (`SRL_TAG`, `SRL_TAG_PREVIOUS`). `srl1` runs the previous release and `srl2` the current one.
+- Nothing to configure for the SR Linux images: the tags are pinned as defaults in `lab/topology.clab.yml` (`srl1` runs `SRL_TAG_PREVIOUS`, `srl2` runs `SRL_TAG`). To try other releases locally, create a gitignored `lab/.env` with `SRL_TAG=...` and/or `SRL_TAG_PREVIOUS=...`.
 - `NAUTOBOT_YANG_LAB_USERNAME` and `NAUTOBOT_YANG_LAB_PASSWORD` in `development/creds.env` (see `development/creds.example.env`). They match containerlab's default SR Linux credentials and back the lab Secrets Group.
 - A Linux Docker host. containerlab needs Linux namespaces: on macOS or Windows use a Linux VM or remote Docker host (Docker Desktop, OrbStack or a Linux VM on macOS). SR Linux publishes `arm64` images, so Apple Silicon runs them natively.
 

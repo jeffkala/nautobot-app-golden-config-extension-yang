@@ -1189,18 +1189,18 @@ LAB_TAG_VARIABLES = ("SRL_TAG", "SRL_TAG_PREVIOUS")
 
 
 def _lab_env():
-    """Return the SR Linux image tags pinned in `lab/.env`."""
+    """Return the SR Linux image tags: defaults pinned in the topology, overridden by an optional `lab/.env`."""
+    topology = (LAB_DIR / LAB_TOPOLOGY).read_text(encoding="utf-8")
+    values = dict(re.findall(r"\$\{(\w+):=([^}]+)\}", topology))
     env_file = LAB_DIR / ".env"
-    if not env_file.is_file():
-        raise Exit(f"{env_file} not found; it pins the SR Linux image tags ({', '.join(LAB_TAG_VARIABLES)}).")
-    values = {}
-    for line in env_file.read_text(encoding="utf-8").splitlines():
-        key, sep, value = line.strip().partition("=")
-        if sep and not key.startswith("#"):
-            values[key.strip()] = value.strip().strip("\"'")
+    if env_file.is_file():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            key, sep, value = line.strip().partition("=")
+            if sep and not key.startswith("#") and value.strip():
+                values[key.strip()] = value.strip().strip("\"'")
     missing = [name for name in LAB_TAG_VARIABLES if not values.get(name)]
     if missing:
-        raise Exit(f"{env_file} is missing: {', '.join(missing)}")
+        raise Exit(f"No SR Linux tag pinned for: {', '.join(missing)} (see {LAB_DIR / LAB_TOPOLOGY}).")
     return {name: values[name] for name in LAB_TAG_VARIABLES}
 
 
