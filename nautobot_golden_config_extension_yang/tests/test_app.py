@@ -7,6 +7,8 @@ from nautobot_golden_config_extension_yang import GoldenConfigExtensionYangConfi
 
 
 class AppConfigTest(SimpleTestCase):
+    """The app loads alongside Golden Config and nautobot-plugin-nornir."""
+
     def test_app_is_registered_with_its_version(self):
         app_config = apps.get_app_config("nautobot_golden_config_extension_yang")
         self.assertIsInstance(app_config, GoldenConfigExtensionYangConfig)

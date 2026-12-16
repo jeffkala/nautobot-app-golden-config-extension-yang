@@ -1219,7 +1219,7 @@ def _lab_deployed(context):
 
 def _containerlab(context, arguments, **kwargs):
     """Run a containerlab command in the containerlab container from the compose add-on."""
-    return docker_compose(context, f"run --rm containerlab {arguments}", **kwargs)
+    return docker_compose(context, f"run --rm containerlab containerlab {arguments}", **kwargs)
 
 
 @task(
@@ -1237,7 +1237,7 @@ def lab_up(context, timeout=300):
     else:
         _containerlab(context, f"deploy --topo {LAB_TOPOLOGY}")
     run_command(context, f"python development/lab_reachability.py --wait {int(timeout)}")
-    nbshell(context, file="development/lab_seed.py", env={"LAB_SEED_ACTION": "create", **tags})
+    run_command(context, "python development/lab_seed.py", command_env={"LAB_SEED_ACTION": "create", **tags})
 
 
 @task(
@@ -1249,7 +1249,7 @@ def lab_down(context, keep_objects=False):
     """Destroy the SR Linux lab and remove its seeded Nautobot objects."""
     _use_lab_compose(context)
     if not keep_objects:
-        nbshell(context, file="development/lab_seed.py", env={"LAB_SEED_ACTION": "delete"})
+        run_command(context, "python development/lab_seed.py", command_env={"LAB_SEED_ACTION": "delete"})
     if _lab_deployed(context):
         _containerlab(context, f"destroy --topo {LAB_TOPOLOGY} --cleanup")
     else:

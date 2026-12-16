@@ -486,7 +486,10 @@ The repository includes a two-node Nokia SR Linux lab (`lab/topology.clab.yml`) 
 - A built dev image (`invoke build`).
 - Nothing to configure for the SR Linux images: the tags are pinned as defaults in `lab/topology.clab.yml` (`srl1` runs `SRL_TAG_PREVIOUS`, `srl2` runs `SRL_TAG`). To try other releases locally, create a gitignored `lab/.env` with `SRL_TAG=...` and/or `SRL_TAG_PREVIOUS=...`.
 - `NAUTOBOT_YANG_LAB_USERNAME` and `NAUTOBOT_YANG_LAB_PASSWORD` in `development/creds.env` (see `development/creds.example.env`). They match containerlab's default SR Linux credentials and back the lab Secrets Group.
-- A Linux Docker host. containerlab needs Linux namespaces: on macOS or Windows use a Linux VM or remote Docker host (Docker Desktop, OrbStack or a Linux VM on macOS). SR Linux publishes `arm64` images, so Apple Silicon runs them natively.
+- A Linux Docker host. containerlab needs Linux namespaces, so on macOS or Windows use a Linux VM or a remote Docker host. SR Linux publishes `arm64` images, so Apple Silicon can run them natively in an `arm64` Linux VM.
+
+!!! warning
+    Docker Desktop for Mac with the LinuxKit 7.0 kernel (seen with `7.0.14-linuxkit`) cannot run SR Linux 25.10.5 or 26.7.2. containerlab deploys the nodes, but SR Linux's `net_inst_mgr` fails with `File exists (17)` while creating the management network-instance veth pair. As a result, gNMI, NETCONF and SSH never come up. A standalone `docker run` of SR Linux fails the same way, so the cause is the kernel, not this repository. On that setup, use a Linux VM or a remote Linux Docker host, or run the **Lab Integration Tests** workflow in GitHub Actions.
 
 #### Lab Tasks
 

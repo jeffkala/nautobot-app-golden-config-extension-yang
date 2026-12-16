@@ -220,14 +220,14 @@ Both SR Linux tags publish `linux/amd64` and `linux/arm64` images, so the lab ru
 
 **Decision:**
 
-- `development/docker-compose.clab.yml` defines a named network `gcyang-lab-mgmt` (`172.24.24.0/24`) and attaches `nautobot` and `worker` to it. The topology reuses that network; nodes get static addresses `srl1` = `.11`, `srl2` = `.12`. Compose services get dynamic addresses from `.128/25`.
+- `development/docker-compose.clab.yml` defines a named network `gcyang-lab-mgmt` (`172.24.24.0/24`) and attaches `nautobot` and `worker` to it. The topology reuses that network; nodes get static addresses `srl1` = `.11`, `srl2` = `.12`. Compose services get dynamic addresses (Docker assigns the lowest free ones); containerlab rejects static node addresses outside a reused network's `ip_range`, so the network sets none.
 - `srl1` runs `SRL_TAG_PREVIOUS` and `srl2` runs `SRL_TAG`, so the upgrade impact report (MH-7) always has two versions.
-- Seeding runs `development/lab_seed.py` through `nbshell`, the same pattern as the template's `development/app_config_schema.py`. Lab-only code stays out of the installable app package.
+- Seeding runs `development/lab_seed.py` as a script in the Nautobot container (it calls `nautobot.setup()` first). Piping it into `nbshell`, as the template does for `development/app_config_schema.py`, breaks on blank lines inside functions because the shell reads line by line. Lab-only code stays out of the installable app package.
 - Nodes keep containerlab's default SR Linux credentials. Nautobot reads them through a Secrets Group backed by the environment variables `NAUTOBOT_YANG_LAB_USERNAME` and `NAUTOBOT_YANG_LAB_PASSWORD` from `development/creds.env`.
 - The containerlab service does not mount the host `/etc/hosts`; the lab uses fixed IPs instead of host-file names.
 - The compose add-on sets `GC_EXTENSION_YANG_LAB=1` in the Nautobot containers, so lab tests run whenever the lab network is attached.
 
-**Consequences:** `invoke lab-up` is one command. Anyone who adds the add-on to `compose_files` permanently also runs the lab tests in `invoke unittest`; that is intended, since the lab is then attached.
+**Consequences:** `invoke lab-up` is one command. It was verified on Docker Desktop for Mac (LinuxKit `7.0.14`) up to the point where the nodes boot. containerlab deployed from its container, the named network and static IPs worked, and the seed and `lab-down` ran end to end. SR Linux's management network-instance then fails on that kernel (`net_inst_mgr`: veth `File exists`), and a standalone SR Linux container fails the same way. The full lab is therefore proven on a Linux Docker host (CI) until Docker Desktop's kernel changes. Anyone who adds the add-on to `compose_files` permanently also runs the lab tests in `invoke unittest`; that is intended, since the lab is then attached.
 
 ---
 

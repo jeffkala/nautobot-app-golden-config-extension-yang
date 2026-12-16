@@ -1,6 +1,7 @@
 """Create or remove the Nautobot objects for the SR Linux containerlab lab (SPEC 14.2).
 
-Run through `invoke lab-up` / `invoke lab-down`, which execute this file with `nbshell` and set:
+Run through `invoke lab-up` / `invoke lab-down` as `python development/lab_seed.py` inside the Nautobot
+container, with:
 
 - `LAB_SEED_ACTION`: `create` or `delete`.
 - `SRL_TAG`, `SRL_TAG_PREVIOUS`: SR Linux versions from `lab/.env`.
@@ -11,10 +12,15 @@ Device credentials are not stored here: the Secrets Group reads the environment 
 
 from os import environ
 
-from django.contrib.contenttypes.models import ContentType
-from django.db import transaction
-from nautobot.dcim.choices import InterfaceTypeChoices
-from nautobot.dcim.models import (
+import nautobot
+
+# Django must be configured before any model import.
+nautobot.setup()
+
+from django.contrib.contenttypes.models import ContentType  # noqa: E402
+from django.db import transaction  # noqa: E402
+from nautobot.dcim.choices import InterfaceTypeChoices  # noqa: E402
+from nautobot.dcim.models import (  # noqa: E402
     Device,
     DeviceType,
     Interface,
@@ -24,9 +30,9 @@ from nautobot.dcim.models import (
     Platform,
     SoftwareVersion,
 )
-from nautobot.extras.choices import SecretsGroupAccessTypeChoices, SecretsGroupSecretTypeChoices
-from nautobot.extras.models import Role, Secret, SecretsGroup, SecretsGroupAssociation, Status
-from nautobot.ipam.models import IPAddress, Namespace, Prefix
+from nautobot.extras.choices import SecretsGroupAccessTypeChoices, SecretsGroupSecretTypeChoices  # noqa: E402
+from nautobot.extras.models import Role, Secret, SecretsGroup, SecretsGroupAssociation, Status  # noqa: E402
+from nautobot.ipam.models import IPAddress, Namespace, Prefix  # noqa: E402
 
 LOCATION_TYPE = "Lab"
 LOCATION = "YANG Lab"
@@ -107,8 +113,14 @@ def _create():
         interface = _ensure(
             Interface, {"device": device, "name": "mgmt0"}, type=InterfaceTypeChoices.TYPE_VIRTUAL, status=active
         )
-        ip_address = _ensure(IPAddress, {"address": address, "parent__namespace": namespace}, status=active)
-        interface.add_ip_addresses(ip_address)
+        host = address.split("/")[0]
+        ip_address = IPAddress.objects.filter(host=host, parent__namespace=namespace).first()
+        if ip_address is None:
+            ip_address = IPAddress(address=address, namespace=namespace, status=active)
+            ip_address.validated_save()
+            print(f"Created IP address: {ip_address}")
+        if not interface.ip_addresses.filter(pk=ip_address.pk).exists():
+            interface.add_ip_addresses(ip_address)
         device.primary_ip4 = ip_address
         device.validated_save()
 
@@ -142,4 +154,5 @@ def _main():
             raise RuntimeError(f"Unknown LAB_SEED_ACTION: {action}")
 
 
-_main()
+if __name__ == "__main__":
+    _main()

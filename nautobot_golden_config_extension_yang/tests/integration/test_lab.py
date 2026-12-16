@@ -12,6 +12,8 @@ LAB_PORTS = {"gNMI": 57400, "NETCONF": 830}
 
 @unittest.skipUnless(os.getenv("GC_EXTENSION_YANG_LAB") == "1", "Set GC_EXTENSION_YANG_LAB=1 to run lab tests.")
 class LabReachabilityTest(SimpleTestCase):
+    """Nautobot can reach every lab node on the ports the adapters use."""
+
     def test_every_node_answers_on_gnmi_and_netconf(self):
         for node, host in LAB_NODES.items():
             for protocol, port in LAB_PORTS.items():
