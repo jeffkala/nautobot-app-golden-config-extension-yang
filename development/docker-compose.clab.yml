@@ -1,0 +1,41 @@
+---
+# Opt-in containerlab add-on (SPEC 14.2). The invoke lab-* tasks add this file
+# automatically; add it to `compose_files` in invoke.yml to keep Nautobot attached
+# to the lab management network for every `invoke start`.
+networks:
+  lab_mgmt:
+    name: "gcyang-lab-mgmt"
+    ipam:
+      config:
+        - subnet: "172.24.24.0/24"
+          # Dynamic addresses for compose services; lab nodes use static .11/.12.
+          ip_range: "172.24.24.128/25"
+services:
+  nautobot:
+    networks:
+      - "default"
+      - "lab_mgmt"
+    environment:
+      GC_EXTENSION_YANG_LAB: "1"
+  worker:
+    networks:
+      - "default"
+      - "lab_mgmt"
+    environment:
+      GC_EXTENSION_YANG_LAB: "1"
+  containerlab:
+    profiles: ["lab"]
+    image: "ghcr.io/srl-labs/clab:0.83.0"
+    privileged: true
+    network_mode: "host"
+    pid: "host"
+    env_file:
+      - "../lab/.env"
+    # containerlab passes host paths to the Docker daemon, so the lab directory is
+    # mounted at its own absolute path (set by the invoke lab tasks).
+    working_dir: "${GC_YANG_LAB_DIR:-/lab}"
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock"
+      - "/var/run/netns:/var/run/netns"
+      - "/var/lib/docker/containers:/var/lib/docker/containers"
+      - "${GC_YANG_LAB_DIR:-../lab}:${GC_YANG_LAB_DIR:-/lab}"

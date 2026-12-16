@@ -1,0 +1,1 @@
+Added a Nokia SR Linux containerlab lab with `invoke lab-up`, `lab-down`, `lab-status` and `integration-tests` tasks.

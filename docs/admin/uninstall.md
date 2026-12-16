@@ -10,8 +10,7 @@ Prior to removing the app from the `nautobot_config.py`, run the following comma
 nautobot-server migrate nautobot_golden_config_extension_yang zero
 ```
 
-!!! warning "Developer Note - Remove Me!"
-    Any other cleanup operations to ensure the database is clean after the app is removed. Is there anything else that needs cleaning up, such as CFs, relationships, etc. if they're no longer desired?
+Golden Config compliance features and rules that used YANG paths are Golden Config objects and are not removed; delete them in Golden Config if they are no longer needed.
 
 ## Remove App configuration
 
@@ -20,5 +19,5 @@ Remove the configuration you added in `nautobot_config.py` from `PLUGINS` & `PLU
 ## Uninstall the package
 
 ```bash
-$ pip3 uninstall golden-config-extension-yang
+$ pip3 uninstall nautobot-app-golden-config-extension-yang
 ```

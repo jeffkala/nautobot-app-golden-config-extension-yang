@@ -22,9 +22,9 @@
             "local_extensions.camel_case_to_words",
             "local_extensions.NautobotVersions"
         ],
-        "_template": "/private/tmp/claude-501/s/683255544745/scratchpad/cookiecutter-nautobot-app",
-        "_output_dir": "/private/tmp/claude-501/s/683255544745/scratchpad/bake2",
-        "_repo_dir": "/private/tmp/claude-501/s/683255544745/scratchpad/cookiecutter-nautobot-app/nautobot-app",
-        "_checkout": null
+        "_template": "https://github.com/nautobot/cookiecutter-nautobot-app.git",
+        "_output_dir": ".",
+        "_repo_dir": "nautobot-app",
+        "_checkout": "d2f2e8bd2a224de36763139af18b86efaffdc849"
     }
 }

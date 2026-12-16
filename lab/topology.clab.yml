@@ -1,0 +1,28 @@
+---
+# Two SR Linux nodes for development and integration tests (SPEC 14.2).
+# Image tags come from lab/.env; srl1 runs the previous release so the
+# upgrade impact report (MH-7) always has two versions to compare.
+name: "gcyang"
+
+mgmt:
+  # Created by development/docker-compose.clab.yml so Nautobot can reach the nodes.
+  network: "gcyang-lab-mgmt"
+  ipv4-subnet: "172.24.24.0/24"
+
+topology:
+  kinds:
+    nokia_srlinux:
+      type: "ixr-d2l"
+  nodes:
+    srl1:
+      kind: "nokia_srlinux"
+      image: "ghcr.io/nokia/srlinux:${SRL_TAG_PREVIOUS}"
+      mgmt-ipv4: "172.24.24.11"
+      startup-config: "configs/srl1.cfg"
+    srl2:
+      kind: "nokia_srlinux"
+      image: "ghcr.io/nokia/srlinux:${SRL_TAG}"
+      mgmt-ipv4: "172.24.24.12"
+      startup-config: "configs/srl2.cfg"
+  links:
+    - endpoints: ["srl1:e1-1", "srl2:e1-1"]

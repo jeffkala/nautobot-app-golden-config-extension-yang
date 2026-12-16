@@ -1,7 +1,7 @@
 ---
 nautobot_golden_config_extension_yang:
   project_name: "golden-config-extension-yang"
-  nautobot_ver: "3.1.0"
+  nautobot_ver: "3.2.11"
   local: false
   python_ver: "3.12"
   compose_dir: "development"

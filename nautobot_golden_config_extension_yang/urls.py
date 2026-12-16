@@ -5,7 +5,6 @@ from django.urls import path
 from django.views.generic import RedirectView
 from nautobot.apps.urls import NautobotUIViewSetRouter
 
-
 # Uncomment the following line if you have views to import
 # from nautobot_golden_config_extension_yang import views
 
@@ -18,7 +17,9 @@ router = NautobotUIViewSetRouter()
 
 
 urlpatterns = [
-    path("docs/", RedirectView.as_view(url=static("nautobot_golden_config_extension_yang/docs/index.html")), name="docs"),
+    path(
+        "docs/", RedirectView.as_view(url=static("nautobot_golden_config_extension_yang/docs/index.html")), name="docs"
+    ),
 ]
 
 urlpatterns += router.urls

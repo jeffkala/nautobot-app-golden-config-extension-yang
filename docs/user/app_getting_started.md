@@ -8,12 +8,14 @@ To install the App, please follow the instructions detailed in the [Installation
 
 ## First steps with the App
 
-!!! warning "Developer Note - Remove Me!"
-    What (with screenshots preferably) does it look like to perform the simplest workflow within the App once installed?
+The quickest way to try the app is the development environment with its Nokia SR Linux lab, which needs only Docker:
+
+1. Follow the [Development Environment](../dev/dev_environment.md) guide to build and start Nautobot.
+2. Run `invoke lab-up`. It deploys two SR Linux nodes with containerlab and creates the matching Location, Platform, Software Versions, Devices, management IPs and Secrets Group in Nautobot.
+3. Open the Devices list in Nautobot: `srl1` and `srl2` are ready for Golden Config.
 
 ## What are the next steps?
 
-!!! warning "Developer Note - Remove Me!"
-    After taking the first steps, what else could the users look at doing.
+Discovery, module adoption and YANG compliance rules are added in the next releases. This guide will walk from install to a first YANG compliance result on the lab once they land.
 
 You can check out the [Use Cases](app_use_cases.md) section for more examples.

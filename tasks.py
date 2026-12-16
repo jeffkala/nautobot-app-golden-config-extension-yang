@@ -61,7 +61,7 @@ namespace = Collection("nautobot_golden_config_extension_yang")
 namespace.configure(
     {
         "nautobot_golden_config_extension_yang": {
-            "nautobot_ver": "3.1.0",
+            "nautobot_ver": "3.2.11",
             "project_name": "golden-config-extension-yang",
             "python_ver": "3.12",
             "local": False,
@@ -259,20 +259,15 @@ def build(context, force_rm=False, cache=True):
 
 def _ensure_creds_env_file(context):
     """Ensure that the development/creds.env file exists."""
-    if not os.path.exists(
-        os.path.join(context.nautobot_golden_config_extension_yang.compose_dir, "creds.env")
-    ):
+    if not os.path.exists(os.path.join(context.nautobot_golden_config_extension_yang.compose_dir, "creds.env")):
         # Warn the user that the creds.env file does not exist and that we are copying the example file to it
-        print(
-            "⚠️⚠️ The creds.env file does not exist, using the example file to create it. ⚠️⚠️"
-        )
+        print("⚠️⚠️ The creds.env file does not exist, using the example file to create it. ⚠️⚠️")
         # Copy the creds.example.env file to creds.env
         shutil.copy(
-            os.path.join(
-                context.nautobot_golden_config_extension_yang.compose_dir, "creds.example.env"
-            ),
+            os.path.join(context.nautobot_golden_config_extension_yang.compose_dir, "creds.example.env"),
             os.path.join(context.nautobot_golden_config_extension_yang.compose_dir, "creds.env"),
         )
+
 
 @task
 def generate_packages(context):
@@ -864,10 +859,7 @@ def pylint(context, target=None, recursive=False):
     if target is not None:
         for target_item in target:
             target_item_normalized = Path(target_item).resolve()
-            if (
-                target_item_normalized in (app_dir, migrations_dir)
-                or target_item == migrations_target_module
-            ):
+            if target_item_normalized in (app_dir, migrations_dir) or target_item == migrations_target_module:
                 run_migrations_check = True
                 break
 
@@ -1165,3 +1157,143 @@ def validate_app_config(context):
     """Validate the app config based on the app config schema."""
     start(context, service=["nautobot"])
     nbshell(context, plain=True, file="development/app_config_schema.py", env={"APP_CONFIG_SCHEMA_COMMAND": "validate"})
+
+
+# ------------------------------------------------------------------------------
+# YANG-ADAPTERS LIBRARY
+# ------------------------------------------------------------------------------
+@task(
+    help={
+        "failfast": "Stop on the first failing test. (default: False)",
+        "verbose": "Enable verbose test output. (default: False)",
+    }
+)
+def unittest_adapters(context, failfast=False, verbose=False):
+    """Run the yang-adapters library unit tests (stdlib unittest)."""
+    command = "python -m unittest discover --start-directory yang-adapters/tests --top-level-directory yang-adapters"
+    if failfast:
+        command += " --failfast"
+    if verbose:
+        command += " --verbose"
+    run_command(context, command)
+
+
+# ------------------------------------------------------------------------------
+# SR LINUX CONTAINERLAB ADD-ON (SPEC 14.2)
+# ------------------------------------------------------------------------------
+LAB_DIR = Path(__file__).absolute().parent / "lab"
+LAB_COMPOSE_FILE = "docker-compose.clab.yml"
+LAB_TOPOLOGY = "topology.clab.yml"
+LAB_NAME = "gcyang"
+LAB_TAG_VARIABLES = ("SRL_TAG", "SRL_TAG_PREVIOUS")
+
+
+def _lab_env():
+    """Return the SR Linux image tags pinned in `lab/.env`."""
+    env_file = LAB_DIR / ".env"
+    if not env_file.is_file():
+        raise Exit(f"{env_file} not found; it pins the SR Linux image tags ({', '.join(LAB_TAG_VARIABLES)}).")
+    values = {}
+    for line in env_file.read_text(encoding="utf-8").splitlines():
+        key, sep, value = line.strip().partition("=")
+        if sep and not key.startswith("#"):
+            values[key.strip()] = value.strip().strip("\"'")
+    missing = [name for name in LAB_TAG_VARIABLES if not values.get(name)]
+    if missing:
+        raise Exit(f"{env_file} is missing: {', '.join(missing)}")
+    return {name: values[name] for name in LAB_TAG_VARIABLES}
+
+
+def _use_lab_compose(context):
+    """Add the containerlab compose file for this invoke run and export the lab path it mounts."""
+    compose_files = context.nautobot_golden_config_extension_yang.compose_files
+    if LAB_COMPOSE_FILE not in compose_files:
+        context.nautobot_golden_config_extension_yang.compose_files = [*compose_files, LAB_COMPOSE_FILE]
+    os.environ["GC_YANG_LAB_DIR"] = str(LAB_DIR)
+
+
+def _lab_deployed(context):
+    result = context.run(f"docker ps --quiet --filter label=containerlab={LAB_NAME}", hide=True, pty=False)
+    return bool(result.stdout.strip())
+
+
+def _containerlab(context, arguments, **kwargs):
+    """Run a containerlab command in the containerlab container from the compose add-on."""
+    return docker_compose(context, f"run --rm containerlab {arguments}", **kwargs)
+
+
+@task(
+    help={
+        "timeout": "Seconds to wait for gNMI and NETCONF to answer on every node. (default: 300)",
+    }
+)
+def lab_up(context, timeout=300):
+    """Deploy the SR Linux lab, wait for gNMI/NETCONF, and seed Nautobot with its devices."""
+    tags = _lab_env()
+    _use_lab_compose(context)
+    start(context)
+    if _lab_deployed(context):
+        print(f"Lab `{LAB_NAME}` is already deployed.")
+    else:
+        _containerlab(context, f"deploy --topo {LAB_TOPOLOGY}")
+    run_command(context, f"python development/lab_reachability.py --wait {int(timeout)}")
+    nbshell(context, file="development/lab_seed.py", env={"LAB_SEED_ACTION": "create", **tags})
+
+
+@task(
+    help={
+        "keep_objects": "Keep the seeded Nautobot objects (devices, platform, secrets group, ...). (default: False)",
+    }
+)
+def lab_down(context, keep_objects=False):
+    """Destroy the SR Linux lab and remove its seeded Nautobot objects."""
+    _use_lab_compose(context)
+    if not keep_objects:
+        nbshell(context, file="development/lab_seed.py", env={"LAB_SEED_ACTION": "delete"})
+    if _lab_deployed(context):
+        _containerlab(context, f"destroy --topo {LAB_TOPOLOGY} --cleanup")
+    else:
+        print(f"Lab `{LAB_NAME}` is not deployed.")
+
+
+@task
+def lab_status(context):
+    """Show lab nodes, management IPs, and gNMI/NETCONF reachability from Nautobot."""
+    _use_lab_compose(context)
+    if not _lab_deployed(context):
+        print(f"Lab `{LAB_NAME}` is not deployed. Run `invoke lab-up`.")
+        return
+    _containerlab(context, f"inspect --topo {LAB_TOPOLOGY}")
+    run_command(context, "python development/lab_reachability.py")
+
+
+@task(
+    help={
+        "keep_lab": "Leave the lab running after the tests. (default: False)",
+        "failfast": "Stop on the first failing test. (default: False)",
+    }
+)
+def integration_tests(context, keep_lab=False, failfast=False):
+    """Run the lab integration tests for the app and yang-adapters against the SR Linux lab."""
+    _use_lab_compose(context)
+    if _lab_deployed(context):
+        start(context)
+    else:
+        lab_up(context)
+    try:
+        unittest(
+            context,
+            label="nautobot_golden_config_extension_yang.tests.integration",
+            failfast=failfast,
+            skip_docs_build=True,
+        )
+        command = (
+            "python -m unittest discover --start-directory yang-adapters/tests/integration"
+            " --top-level-directory yang-adapters"
+        )
+        if failfast:
+            command += " --failfast"
+        run_command(context, command, command_env={"GC_EXTENSION_YANG_LAB": "1"})
+    finally:
+        if not keep_lab:
+            lab_down(context)

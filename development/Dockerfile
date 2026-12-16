@@ -6,8 +6,8 @@
 # -------------------------------------------------------------------------------------
 # !!! USE CAUTION WHEN MODIFYING LINES BELOW
 
-# Accepts a desired Nautobot version as build argument, default to 3.1.0
-ARG NAUTOBOT_VER="3.1.0"
+# Accepts a desired Nautobot version as build argument, default to 3.2.11
+ARG NAUTOBOT_VER="3.2.11"
 
 # Accepts a desired Python version as build argument, default to 3.12
 ARG PYTHON_VER="3.12"
@@ -38,10 +38,10 @@ RUN which poetry || curl -sSL https://install.python-poetry.org | python3 - && \
 # -------------------------------------------------------------------------------------
 # --> Start safe to modify section
 
-# Uncomment the lines below if you are apt-installing any package.
-# RUN apt-get -y update && apt-get -y install \
-#     libldap2-dev \
-#     && rm -rf /var/lib/apt/lists/*
+# libyang C library and headers for the `libyang` Python bindings used by yang-adapters (ADR-0016).
+RUN apt-get -y update && apt-get -y install \
+    libyang-dev \
+    && rm -rf /var/lib/apt/lists/*
 
 # --> Stop safe to modify section
 # -------------------------------------------------------------------------------------

@@ -7,26 +7,30 @@ This document provides an overview of the App including critical information and
 
 ## Description
 
-![Main Page](../media/ss_main_page_light.png#only-light)
-![Main Page](../media/ss_main_page_dark.png#only-dark)
+Golden Config – YANG Extension extends [Golden Config](https://docs.nautobot.com/projects/golden-config/en/latest/) with model-driven (YANG) compliance:
+
+- **Discovery**: records the YANG modules, revisions, features and deviations each software version advertises over gNMI and NETCONF, deduplicated into schema sets.
+- **Adoption**: you choose which modules matter; only adopted modules' paths can be used in rules.
+- **YANG compliance rules**: a Golden Config compliance rule can target a YANG path (native or OpenConfig) instead of a CLI section. CLI and YANG rules coexist on one device.
+- **Normalization**: backup and intended data are parsed with libyang and normalized to RFC 7951 JSON (defaults stripped, lists sorted by key, state removed) before Golden Config compares them.
+- **Upgrade impact**: compares the schemas of two software versions and flags rules and intended data that would break.
+
+!!! note
+    Version `0.1.0a0` contains the project scaffolding, the `yang-adapters` library skeleton and the SR Linux development lab. The features above are delivered in later phases.
 
 ## Audience (User Personas) - Who should use this App?
 
-!!! warning "Developer Note - Remove Me!"
-    Who is this meant for/ who is the common user of this app?
+- Network engineers who already use Golden Config for CLI compliance and want structured, model-driven compliance without learning YANG tooling.
+- Automation teams standardizing on gNMI or NETCONF who need compliance and upgrade checks inside their source of truth.
 
 ## Authors and Maintainers
 
-!!! warning "Developer Note - Remove Me!"
-    Add the team and/or the main individuals maintaining this project. Include historical maintainers as well.
+- Jeff Kala (@jeffkala)
 
 ## Nautobot Features Used
 
-!!! warning "Developer Note - Remove Me!"
-    What is shown today in the Installed Apps page in Nautobot. What parts of Nautobot does it interact with, what does it add etc. ?
+The app depends on Golden Config and nautobot-plugin-nornir and reuses their models, jobs and views wherever possible: compliance features, compliance rules, compliance results, settings and device scope, Nornir inventory and Secrets Group credentials. Software versions (`dcim.SoftwareVersion`) anchor discovered schemas.
 
 ### Extras
 
-!!! warning "Developer Note - Remove Me!"
-    Custom Fields - things like which CFs are created by this app?
-    Jobs - are jobs, if so, which ones, installed by this app?
+No custom fields, jobs or other extras are installed in version `0.1.0a0`.

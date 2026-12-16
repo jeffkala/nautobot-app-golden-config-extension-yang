@@ -1,8 +1,7 @@
 # Compatibility Matrix
 
-!!! warning "Developer Note - Remove Me!"
-    Explain how the release models of the app and of Nautobot work together, how releases are supported, how features and older releases are deprecated etc.
+The app follows [Semantic Versioning](https://semver.org/). Each release lists the oldest Nautobot, Golden Config and nautobot-plugin-nornir versions it is tested with; newer releases within the same major version are expected to work.
 
-| Golden Config – YANG Extension Version | Nautobot First Support Version | Nautobot Last Support Version |
-| ------------- | -------------------- | ------------- |
-| 1.0.X         | 3.1.0                | 2.99.99        |
+| Golden Config – YANG Extension Version | Nautobot First Support Version | Nautobot Last Support Version | Golden Config | nautobot-plugin-nornir | Python |
+| ------------- | -------------------- | ------------- | ------------- | ------------- | ------------- |
+| 0.1.X         | 3.2.11               | 3.99.99       | 3.1.0+        | 3.4.0+        | 3.11+         |

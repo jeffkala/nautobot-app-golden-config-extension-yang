@@ -1,0 +1,31 @@
+[tool.poetry]
+name = "yang-adapters"
+version = "0.1.0a0"
+description = "Protocol adapters, discovery and libyang normalization for model-driven (YANG) configuration."
+authors = ["Jeff Kala <jeff.l.kala@gmail.com>"]
+license = "Apache-2.0"
+readme = "README.md"
+homepage = "https://github.com/jeffkala/nautobot-app-golden-config-extension-yang/tree/develop/yang-adapters"
+repository = "https://github.com/jeffkala/nautobot-app-golden-config-extension-yang"
+keywords = ["yang", "gnmi", "netconf", "libyang", "network-automation"]
+classifiers = [
+    "Intended Audience :: Developers",
+    "Development Status :: 2 - Pre-Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+packages = [
+    { include = "yang_adapters" },
+]
+
+[tool.poetry.dependencies]
+python = ">=3.11,<3.15"
+# Bindings 4.x+ need C libyang soversion 4.2.2+; Debian trixie ships libyang 3.12 (ADR-0016).
+libyang = ">=3.3.0,<4.0.0"
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"

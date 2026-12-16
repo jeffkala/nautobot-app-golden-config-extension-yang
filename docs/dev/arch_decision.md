@@ -1,7 +1,272 @@
 # Architecture Decision Records
 
-The intention is to document deviations from a standard Model View Controller (MVC) design.
+Decisions that shape this app and the `yang-adapters` library. Format: Context · Decision · Consequences. Status values: Proposed, Accepted, Superseded by ADR-XXXX. To change direction, add a new ADR that supersedes the old one.
 
-!!! warning "Developer Note - Remove Me!"
-    Optional page, remove if not applicable.
-    For examples see [Golden Config](https://github.com/nautobot/nautobot-app-golden-config/blob/develop/docs/dev/arch_decision.md).
+---
+
+## ADR-0001: Anchor schemas on SoftwareVersion + protocol
+**Status:** Accepted
+
+**Context:** The supported YANG schema is driven mainly by OS version, not hardware. One DeviceType can run many versions; one image runs on many DeviceTypes. Devices can also expose different models over gNMI vs NETCONF.
+
+**Decision:** SchemaSets bind to `SoftwareVersion` (Nautobot core) + protocol, with an optional `DeviceType` qualifier for hardware-specific deviations.
+
+**Consequences:** Discovery can run once per version+protocol on a representative device. Requires SoftwareVersion data to be populated and accurate on devices.
+
+---
+
+## ADR-0002: libyang is the schema and normalization engine
+**Status:** Accepted
+
+**Context:** We need runtime loading of discovered schemas, correct handling of features/deviations/augments, parsing of XML and JSON, and validation. Pydantify generates Pydantic code from YANG and serializes RESTCONF payloads, but is alpha, requires code generation per schema, and does not parse XML.
+
+**Decision:** Use libyang (CESNET Python bindings) for compile, parse, validate, normalize, and diff. Pydantify may be used optionally as a developer aid for writing intended-data renderers for adopted paths.
+
+**Consequences:** Native library dependency (libyang) in the container image. No generated code per SchemaSet.
+
+---
+
+## ADR-0003: App-managed module storage, not user-registered Git repos
+**Status:** Accepted
+
+**Context:** Requiring users to register a Git repository per vendor is unwieldy in multi-vendor environments. Discovered modules are machine-collected and immutable per hash.
+
+**Decision:** The app stores module sources itself, deduplicated by sha256. Optionally it mirrors them to an app-owned Git repo for history/export. Missing sources are fetched from public catalogs (OpenConfig public, YangModels/yang).
+
+**Consequences:** Users never manage model repos. Storage backend choice (DB text vs FileProxy vs object storage) is open question Q4.
+
+---
+
+## ADR-0004: Extend GC ComplianceRule; don't add a parallel binding object
+**Status:** Accepted
+
+**Context:** Golden Config already models the vendor-neutral idea (ComplianceFeature) and per-platform nuance (ComplianceRule).
+
+**Decision:** Add `YangRuleExtension`, one-to-one with `ComplianceRule`, holding canonical path, protocol, gNMI origin, ignore paths, and normalization options. Enforce one source path per feature per platform.
+
+**Consequences:** No GC fork. UI must surface the extension on the ComplianceRule pages (template extensions). Depends on GC's custom compliance hook for path-level comparison.
+
+---
+
+## ADR-0005: Protocol order — gNMI and NETCONF first, RESTCONF later
+**Status:** Accepted
+
+**Context:** NETCONF has the best discovery (yang-library + get-schema), transactions (candidate, lock, confirmed-commit), and broad config support; its XML complexity is absorbed by libyang. gNMI is forward-looking for OpenConfig-first platforms and aligns with telemetry, but Set support varies by vendor/version and it cannot serve schema source. RESTCONF adds the least beyond NETCONF and has the thinnest vendor coverage.
+
+**Decision:** Build gNMI and NETCONF adapters in Phase 1; RESTCONF in Phase 4 if a platform needs it. Platform has a default protocol; a rule can override.
+
+**Consequences:** gNMI discovery depends on public catalog resolution for sources.
+
+---
+
+## ADR-0006: Two packages; reuse nautobot-plugin-nornir
+**Status:** Accepted (amended by ADR-0012: both packages live in one repo)
+
+**Context:** Transport/normalization logic should be testable without Django and reusable outside Nautobot. Nautobot already has inventory, credentials, threading, and dispatcher mapping via nautobot-plugin-nornir, which GC uses.
+
+**Decision:** `yang-adapters` (plain Python) + `nautobot-app-golden-config-extension-yang` (Nautobot app). The app exposes adapters as Nornir tasks and a custom dispatcher via nautobot-plugin-nornir. Structured backup may use its own job if GC's CLI-oriented dispatcher interface doesn't fit.
+
+**Consequences:** Two packages (in one repo per ADR-0012). Adapter interface must stay stable.
+
+---
+
+## ADR-0007: Scope discovery work to a control catalog
+**Status:** Accepted
+
+**Context:** Fetching and compiling every vendor module is where most YANG failures happen (missing imports, broken modules, huge trees), and most of it is irrelevant to the controls being enforced.
+
+**Decision:** Always record the full module inventory (cheap; needed for fingerprints and upgrade detection). Limit source fetch, compilation, adoption, path indexing, probes, and browsing to modules that contain a catalog control's path plus their transitive imports/augments/deviations. v1 catalog = ~15 security controls (SPEC 13.3), derived via benchmark packs (SPEC Phase 1.5).
+
+**Consequences:** Much smaller failure surface and faster discovery. Adding controls triggers scoped fetch/compile on existing SchemaSets. Users can pull a module into scope manually.
+
+---
+
+## ADR-0008: Proposed upstream changes to Golden Config for path-based compliance
+**Status:** Proposed (upstream discussion with GC maintainers)
+
+**Context:** GC's lifecycle is whole-device files: one backup, one intended, split by rule at compare time. JSON rules match top-level keys only; XML rules accept XPath. CLI and JSON rules can't be mixed on one device. YANG works best per subtree (`module:container`). Today this app must work around GC through custom compliance, custom dispatchers, and a one-to-one extension model.
+
+**Decision:** Propose these small, backward-compatible GC changes:
+
+1. **Path matching for JSON rules** — `config_to_match` accepts a path at any depth (like XML's XPath), not only top-level keys.
+2. **Per-rule config type on one device** — dispatch compliance per rule, so CLI, JSON, and XML rules can coexist on a device.
+3. **Per-rule data storage** — backup and intended can be stored per rule (fragment), alongside today's whole-file mode.
+4. **Pluggable data providers per rule** — a rule can name a backup provider and an intended provider (e.g. structured get, structured renderer), not only the CLI-oriented `get_config` dispatcher.
+5. **Pre-compare normalization hook** — a per-rule hook applied to both backup and intended before diff, separate from custom compliance.
+6. **Structured remediation output** — remediation can return operations (`op`, `path`, `data`), not only config text.
+
+**Consequences:** If accepted, this app shrinks to discovery, adapters, normalization, and intent layout, with GC owning the per-rule lifecycle. If not, the app keeps implementing items 1–6 through existing GC hooks. Items 1, 2, and 5 have the most value and are the least invasive; propose them first. Each item should describe "path" generically (a YANG path or a CLI parent-line chain), so CLI users benefit too.
+
+---
+
+## ADR-0009: Golden Config is a hard dependency; YANG-specific work only in this app
+**Status:** Accepted (final)
+
+**Context:** Options considered: depend on GC, fully standalone, or standalone with an optional GC bridge. The project maintainer also maintains GC and has a draft GC PR covering some generic path-based features.
+
+**Decision:** `nautobot-app-golden-config-extension-yang` requires GC. Reuse GC's ComplianceFeature, ComplianceRule, ConfigCompliance, settings/scope, Nornir integration, custom compliance and remediation hooks, and config plans/deploy wherever they fit (SPEC 9.1). Implement only YANG-specific parts in this app (SPEC 9.2). Generic capabilities go upstream to GC via small, backward-compatible PRs (ADR-0008); the test is "would a CLI-only GC user benefit?".
+
+**Consequences:** No parallel compliance models or UI; YANG results appear natively in GC. The app's release cadence is tied to supported GC versions, so pin a minimum GC version and detect newer GC features to retire workarounds. Reaffirms ADR-0004 (one-to-one `YangRuleExtension`).
+
+---
+
+## ADR-0010: App name makes the Golden Config dependency explicit
+**Status:** Accepted (final)
+
+**Context:** GC is a hard dependency (ADR-0009). The name should make that obvious in PyPI, the Nautobot app list, and docs. "gc" alone is ambiguous.
+
+**Decision:** Repo/distribution `nautobot-app-golden-config-extension-yang`; Python package and app config key `nautobot_golden_config_extension_yang`; UI display name "Golden Config – YANG Extension". The companion library stays `yang-adapters` because it deliberately has no Nautobot dependency.
+
+**Consequences:** Long package name, accepted for clarity. Use the same prefix pattern for any future GC extensions (e.g. `nautobot-app-golden-config-extension-<topic>`).
+
+---
+
+## ADR-0011: RFC 9968 operator problems are v1 must-haves
+**Status:** Accepted (final)
+
+**Context:** Model-driven tools have repeatedly failed adoption for the same reasons. RFC 9968 (IAB NEMOPS workshop report, May 2026) records them from operators directly: tools that don't "just work", engineers who aren't developers, incomplete YANG coverage forcing CLI, difficulty mapping CLI to YANG leaves, vendor divergence, OpenConfig maturity gaps, breakage across releases, and protocol/model debate fatigue. Prior art (Cisco NSO, Nokia EDA, ncdiff, yang-json-validator, featureprofiles, archived Cisco YDK) shows the same issues and some reusable pieces.
+
+**Decision:** Treat each reported problem as a must-have with a named requirement, phase, and acceptance test (SPEC 15.1, MH-1 to MH-9). Consequences for the plan: upgrade impact report and pre-flight validation move to Phase 1; CLI-to-path finder becomes a user-facing Phase 1.5 feature; CLI and YANG rules on one device become required (Q2 resolved); the no-code path is the primary path; native and OpenConfig models are treated equally. Drift acceptance and featureprofiles seeding are should-haves (SPEC 15.2). Evaluate ncdiff and featureprofiles for reuse in Phase 0.
+
+**Consequences:** More Phase 1 scope, but it targets the most cited reasons tools get abandoned. MH-3 depends on the upstream GC change (ADR-0008 item 2) or a temporary in-app fallback.
+
+---
+
+## ADR-0012: One repo; yang-adapters as a subfolder package
+**Status:** Accepted (final)
+
+**Context:** The app repo must match the cookiecutter template root. Two separate repos would keep the template pristine but add release and CI overhead early on.
+
+**Decision:** Single repo `jeffkala/nautobot-app-golden-config-extension-yang`. The root is the app in template layout. `yang-adapters/` is a subfolder package with its own `pyproject.toml`, no Django imports, installed into the app as a Poetry path dependency, and tested by a new `invoke unittest-adapters` task. It is documented as an intended difference from the template.
+
+**Consequences:** One PR flow and one CI. The library can still be split out or published separately later because it keeps its own packaging and has no Nautobot dependency. Amends ADR-0006.
+
+---
+
+## ADR-0013: v1 lab and acceptance scope is SR Linux only
+**Status:** Accepted (final)
+
+**Context:** Only SR Linux images are freely pullable. Cisco images need licenses, and several catalog controls (Telnet, exec-timeout, IP source-route) have no SR Linux equivalent.
+
+**Decision:** v1 development, CI, and acceptance use SR Linux only. Controls without an SR Linux equivalent are N/A in the coverage report, not failures. Native and OpenConfig paths are both exercised on SR Linux. A second platform is deferred.
+
+**Consequences:** Multi-vendor claims in v1 rest on design (canonical paths, adapters), not on a second lab platform. The benchmark importer is tested with a STIG XCCDF fixture.
+
+---
+
+## ADR-0014: Intended data comes from GC's existing pipeline
+**Status:** Accepted (final)
+
+**Context:** Phase 2 needs intended JSON per YANG path. Options were GC's GraphQL + Jinja pipeline, config contexts, or a new intent model.
+
+**Decision:** Reuse GC's intended pipeline: the GraphQL SoT aggregation query supplies data, and Jinja templates render JSON for each YANG rule's path. Benchmark packs ship sample templates and expected JSON per control.
+
+**Consequences:** No new intent store; consistent with ADR-0009. Layered per-subtree intent files are not part of v1.
+
+
+---
+
+## ADR-0015: Version pins for v1 development
+**Status:** Accepted
+
+**Context:** SPEC 13.1 and 16 ask for the newest Golden Config and nautobot-plugin-nornir releases that support Nautobot 3.2.11, the latest stable SR Linux tag, and one older SR Linux release. Checked on PyPI and ghcr.io on 2026-12-16.
+
+**Decision:**
+
+| Component | Pin | Reason |
+|---|---|---|
+| Python | `>=3.11,<3.15` (dev image 3.12) | SPEC minimum; upper bound follows Nautobot. |
+| Nautobot | `>=3.2.11,<4.0.0` | SPEC minimum (3.3.0 is the newest release). |
+| `nautobot-golden-config` | `>=3.1.0,<4.0.0` | 3.1.0 is the newest release; requires `nautobot>=3.1.0` and `nautobot-plugin-nornir>=3.4.0`. |
+| `nautobot-plugin-nornir` | `>=3.4.0,<4.0.0` | Newest release; requires `nautobot>=3.1.0`. |
+| `libyang` (Python) | `>=3.3.0,<4.0.0` | See ADR-0016. |
+| SR Linux `SRL_TAG` | `26.7.2` | Newest tag on `ghcr.io/nokia/srlinux` (same digest as `latest`). |
+| SR Linux `SRL_TAG_PREVIOUS` | `25.10.5` | Last patch of the release about a year older. |
+| containerlab | `ghcr.io/srl-labs/clab:0.83.0` | Newest release. |
+| Template | `nautobot/cookiecutter-nautobot-app@d2f2e8bd2a224de36763139af18b86efaffdc849` | Commit baked in Phase 0. |
+
+Both SR Linux tags publish `linux/amd64` and `linux/arm64` images, so the lab runs natively on Apple Silicon.
+
+**Consequences:** The SR Linux tags live in `lab/.env`; changing them changes the SoftwareVersions the lab seeds. GC 3.1.0 is the floor for the GC source read in SPEC 9.4 (Phase 1).
+
+---
+
+## ADR-0016: libyang C library comes from the OS package; bindings stay on 3.x
+**Status:** Accepted
+
+**Context:** The `libyang` Python package ships only as an sdist and does not bundle the C library. The Nautobot 3.2.11 dev image is Debian 13 (trixie), which packages C libyang 3.12.2 (`libyang3`, `libyang-dev`). Building the bindings in that image: 5.1.0 and 4.0.0 fail with `#error "This version of libyang bindings only works with libyang soversion 4.2.2+"`; 3.3.0 builds and parses XML and JSON into RFC 7951 JSON.
+
+**Decision:** Pin `libyang>=3.3.0,<4.0.0` in `yang-adapters` and `apt-get install libyang-dev` in `development/Dockerfile`. Do not build C libyang from source.
+
+**Consequences:** Installs work wherever a distro ships libyang 3.x (`apt install libyang-dev`), which keeps install simple (MH-1). Moving to bindings 4.x+ needs C libyang 4.2.2+, either from a newer distro or a source build; revisit when Debian ships it.
+
+---
+
+## ADR-0017: SR Linux NETCONF is available in both pinned releases
+**Status:** Accepted
+
+**Context:** SPEC 16 asks whether the pinned tags support a NETCONF server. The containerlab SR Linux kind documentation states that from SR Linux 24.7.1 onwards NETCONF is enabled on port 830, and Nokia documents the `netconf-server` / `ssh-server mgmt-netconf` configuration. SR Linux NETCONF is XML-only and has no notifications or actions.
+
+**Decision:** Treat NETCONF as available on both `SRL_TAG` and `SRL_TAG_PREVIOUS`. The lab startup configs enable gNMI (port 57400), NETCONF (port 830) and OpenConfig management mode explicitly instead of relying on containerlab defaults. NETCONF lab tests run; they are not skipped.
+
+**Consequences:** gNMI and NETCONF can both be exercised in Phase 1. Whether SR Linux NETCONF can serve OpenConfig models (not only native) is unverified; Phase 1 discovery records it, and MH-8 protocol auto-selection must handle a protocol that only serves one model family.
+
+---
+
+## ADR-0018: Lab wiring, seeding and credentials
+**Status:** Accepted
+
+**Context:** Nautobot runs in Docker Compose; containerlab runs as a container (SPEC 14.2). Docker isolates bridge networks, so Nautobot cannot reach lab nodes on containerlab's default management network.
+
+**Decision:**
+
+- `development/docker-compose.clab.yml` defines a named network `gcyang-lab-mgmt` (`172.24.24.0/24`) and attaches `nautobot` and `worker` to it. The topology reuses that network; nodes get static addresses `srl1` = `.11`, `srl2` = `.12`. Compose services get dynamic addresses from `.128/25`.
+- `srl1` runs `SRL_TAG_PREVIOUS` and `srl2` runs `SRL_TAG`, so the upgrade impact report (MH-7) always has two versions.
+- Seeding runs `development/lab_seed.py` through `nbshell`, the same pattern as the template's `development/app_config_schema.py`. Lab-only code stays out of the installable app package.
+- Nodes keep containerlab's default SR Linux credentials. Nautobot reads them through a Secrets Group backed by the environment variables `NAUTOBOT_YANG_LAB_USERNAME` and `NAUTOBOT_YANG_LAB_PASSWORD` from `development/creds.env`.
+- The containerlab service does not mount the host `/etc/hosts`; the lab uses fixed IPs instead of host-file names.
+- The compose add-on sets `GC_EXTENSION_YANG_LAB=1` in the Nautobot containers, so lab tests run whenever the lab network is attached.
+
+**Consequences:** `invoke lab-up` is one command. Anyone who adds the add-on to `compose_files` permanently also runs the lab tests in `invoke unittest`; that is intended, since the lab is then attached.
+
+---
+
+## ADR-0019: ncdiff is a reference, not a dependency
+**Status:** Accepted
+
+**Context:** SPEC 15.3 asks whether `ncdiff` (Cisco, Apache-2.0) can produce remediation payloads. Phase 0 spike with `ncdiff` 26.5: it is maintained (six PyPI releases in 2026) and produced a correct, list-key-aware edit-config diff offline. But it is XML-only; it compiles YANG with pyang (a second engine next to libyang); it hard-depends on `ncclient`, `pyang`, `lxml` and `paramiko`; offline use needs private-attribute workarounds because the supported flow is a live `ModelDevice`; and its gNMI and RESTCONF output was removed in 2018.
+
+**Decision:** Do not depend on `ncdiff`. Implement diff-to-payload in `yang-adapters` on libyang data trees, rendering both gNMI SetRequests and NETCONF edit-config from one diff. Use ncdiff's operation options (merge/create/replace/delete, minimum vs replace, replace depth) as a design reference for Phase 3.
+
+**Consequences:** One schema engine (ADR-0002) and fewer dependencies. Phase 3 owns payload generation and needs golden tests for both encodings.
+
+---
+
+## ADR-0020: OpenConfig featureprofiles seeds the control catalog
+**Status:** Accepted
+
+**Context:** SPEC 15.3 / SH-2 ask whether `openconfig/featureprofiles` (Apache-2.0) can seed catalog paths and vendor gaps. It is a Go/Ondatra test repository with no releases. Most test READMEs carry a machine-readable `paths:` YAML block (OpenConfig paths per feature), and `metadata.textproto` files record per-vendor deviations (many include Nokia, at vendor rather than release granularity). It has usable paths for NTP, remote syslog, AAA/TACACS+, login banner and part of SSH; none for NTP authentication, SNMP or management HTTP.
+
+**Decision:** Not a runtime dependency. In Phase 1.5, extract the README path blocks from a pinned commit into the app's catalog/pack fixtures, keeping Apache-2.0 attribution (source path and commit SHA) on each control. Use the Nokia deviations as hints when reviewing SR Linux mappings.
+
+**Consequences:** Faster, licensed seed data for about half the catalog. The remaining controls, and all native SR Linux paths, come from the lab mapping (Phase 1.5). Refreshing the seed is a manual, SHA-pinned step.
+
+---
+
+## ADR-0021: Intended differences from the cookiecutter template
+**Status:** Accepted
+
+**Context:** SPEC 14.0 makes `nautobot/cookiecutter-nautobot-app` (`nautobot-app/`) the source of truth for layout. Verification: bake the template from this repo's `.cookiecutter.json` at the commit in ADR-0015 and diff against the repository.
+
+**Decision:** These differences are intended; anything else is drift:
+
+- **Distribution name** `nautobot-app-golden-config-extension-yang` (ADR-0010). The template derives it from `app_slug`, which is `golden-config-extension-yang` here so that `project_slug`, `base_url`, image names and the compose project keep the template's form. `__init__.py` reads `__version__` from the distribution name.
+- **Version floors**: Python 3.11 and Nautobot 3.2.11 (template: 3.10 and 3.1.0) in `pyproject.toml` (dependencies, classifiers, ruff `target-version`), `tasks.py`, `invoke.example.yml`, `invoke.mysql.yml`, `development/Dockerfile` and docs. The `tomli` dev dependency (Python < 3.11 only) is removed.
+- **Dependencies**: `nautobot-golden-config`, `nautobot-plugin-nornir` and the `yang-adapters` path dependency; ruff per-file ignores for `yang-adapters/tests`.
+- **Dev image**: `development/Dockerfile` installs `libyang-dev` in the "safe to modify" section (ADR-0016).
+- **Dev config**: `development/nautobot_config.py` enables Golden Config and nautobot-plugin-nornir (Secrets Group credentials).
+- **Additions**: `yang-adapters/` (ADR-0012), `lab/`, `development/docker-compose.clab.yml` (opt-in; default `compose_files` unchanged), `development/lab_seed.py`, `development/lab_reachability.py`, and the invoke tasks `unittest-adapters`, `lab-up`, `lab-down`, `lab-status`, `integration-tests`. No template task is renamed or changed.
+- **CI**: the test matrix floors move to Python 3.11 / Nautobot 3.2.11, and the lab integration job is a separate workflow file.
+- **Docs**: content replaces template placeholders; `dev/prior_art.md` is added to the Developer Guide; release notes start at `version_0.1.md` to match version `0.1.0a0`.
+
+**Consequences:** Template updates can be applied by re-baking and re-applying this list.

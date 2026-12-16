@@ -13,7 +13,7 @@ This is a quick reference guide if you're already familiar with the development 
 
 The [Invoke](http://www.pyinvoke.org/) library is used to provide some helper commands based on the environment. There are a few configuration parameters which can be passed to Invoke to override the default configuration:
 
-- `nautobot_ver`: the version of Nautobot to use as a base for any built docker containers (default: 3.1.0)
+- `nautobot_ver`: the version of Nautobot to use as a base for any built docker containers (default: 3.2.11)
 - `project_name`: the default docker compose project name (default: `golden-config-extension-yang`)
 - `python_ver`: the version of Python to use as a base for any built docker containers (default: 3.12)
 - `local`: a boolean flag indicating if invoke tasks should be run on the host or inside the docker containers (default: False, commands will be run in docker containers)
@@ -184,7 +184,7 @@ The first thing you need to do is build the necessary Docker image for Nautobot 
 #14 exporting layers
 #14 exporting layers 1.2s done
 #14 writing image sha256:2d524bc1665327faa0d34001b0a9d2ccf450612bf8feeb969312e96a2d3e3503 done
-#14 naming to docker.io/golden-config-extension-yang/nautobot:3.1.0-py3.12 done
+#14 naming to docker.io/golden-config-extension-yang/nautobot:3.2.11-py3.12 done
 ```
 
 ### Invoke - Starting the Development Environment
@@ -215,9 +215,9 @@ This will start all of the Docker containers used for hosting Nautobot. You shou
 ```bash
 ➜ docker ps
 ****CONTAINER ID   IMAGE                            COMMAND                  CREATED          STATUS          PORTS                                       NAMES
-ee90fbfabd77   golden-config-extension-yang/nautobot:3.1.0-py3.12  "nautobot-server rqw…"   16 seconds ago   Up 13 seconds                                               nautobot_golden_config_extension_yang_worker_1
-b8adb781d013   golden-config-extension-yang/nautobot:3.1.0-py3.12  "/docker-entrypoint.…"   20 seconds ago   Up 15 seconds   0.0.0.0:8080->8080/tcp, :::8080->8080/tcp   nautobot_golden_config_extension_yang_nautobot_1
-d64ebd60675d   golden-config-extension-yang/nautobot:3.1.0-py3.12  "mkdocs serve -v -a …"   25 seconds ago   Up 18 seconds   0.0.0.0:8001->8080/tcp, :::8001->8080/tcp   nautobot_golden_config_extension_yang_docs_1
+ee90fbfabd77   golden-config-extension-yang/nautobot:3.2.11-py3.12  "nautobot-server rqw…"   16 seconds ago   Up 13 seconds                                               nautobot_golden_config_extension_yang_worker_1
+b8adb781d013   golden-config-extension-yang/nautobot:3.2.11-py3.12  "/docker-entrypoint.…"   20 seconds ago   Up 15 seconds   0.0.0.0:8080->8080/tcp, :::8080->8080/tcp   nautobot_golden_config_extension_yang_nautobot_1
+d64ebd60675d   golden-config-extension-yang/nautobot:3.2.11-py3.12  "mkdocs serve -v -a …"   25 seconds ago   Up 18 seconds   0.0.0.0:8001->8080/tcp, :::8001->8080/tcp   nautobot_golden_config_extension_yang_docs_1
 e72d63129b36   postgres:13-alpine               "docker-entrypoint.s…"   25 seconds ago   Up 19 seconds   0.0.0.0:5432->5432/tcp, :::5432->5432/tcp   nautobot_golden_config_extension_yang_postgres_1
 96c6ff66997c   redis:6-alpine                   "docker-entrypoint.s…"   25 seconds ago   Up 21 seconds   0.0.0.0:6379->6379/tcp, :::6379->6379/tcp   nautobot_golden_config_extension_yang_redis_1
 ```
@@ -413,7 +413,7 @@ namespace.configure(
     {
         "nautobot_golden_config_extension_yang": {
             ...
-            "nautobot_ver": "3.1.0",
+            "nautobot_ver": "3.2.11",
 	    ...
         }
     }
@@ -469,6 +469,51 @@ To run an individual test, you can run any or all of the following:
 ➜ invoke ruff
 ➜ invoke pylint
 ```
+
+The `yang-adapters` library has its own stdlib `unittest` suite, run in the dev container:
+
+```bash
+➜ invoke unittest-adapters
+➜ invoke pylint --target yang-adapters/yang_adapters --recursive
+```
+
+### SR Linux Lab Add-On
+
+The repository includes a two-node Nokia SR Linux lab (`lab/topology.clab.yml`) for development and integration tests. [containerlab](https://containerlab.dev/) runs as a container from `development/docker-compose.clab.yml`, so nothing besides Docker is installed on the host.
+
+#### Lab Prerequisites
+
+- A built dev image (`invoke build`).
+- `lab/.env` pinning the SR Linux image tags (`SRL_TAG`, `SRL_TAG_PREVIOUS`). `srl1` runs the previous release and `srl2` the current one.
+- `NAUTOBOT_YANG_LAB_USERNAME` and `NAUTOBOT_YANG_LAB_PASSWORD` in `development/creds.env` (see `development/creds.example.env`). They match containerlab's default SR Linux credentials and back the lab Secrets Group.
+- A Linux Docker host. containerlab needs Linux namespaces: on macOS or Windows use a Linux VM or remote Docker host (Docker Desktop, OrbStack or a Linux VM on macOS). SR Linux publishes `arm64` images, so Apple Silicon runs them natively.
+
+#### Lab Tasks
+
+| Task | What it does |
+| ---- | ------------ |
+| `invoke lab-up` | Starts Nautobot attached to the lab management network (`gcyang-lab-mgmt`, `172.24.24.0/24`), deploys the topology, waits until gNMI (57400) and NETCONF (830) answer on both nodes, then seeds Nautobot with the lab Location, Platform (`nokia_srl`), Software Versions, Devices, management IPs and Secrets Group. |
+| `invoke lab-status` | Shows the lab nodes, their management IPs, and gNMI/NETCONF reachability from the Nautobot container. |
+| `invoke lab-down` | Removes the seeded Nautobot objects and destroys the topology. `--keep-objects` keeps the Nautobot objects. |
+| `invoke integration-tests` | Runs `lab-up` if the lab is not deployed, runs the app's `tests/integration` suite and the `yang-adapters` integration tests with `GC_EXTENSION_YANG_LAB=1`, then runs `lab-down` unless `--keep-lab` is given. |
+
+The lab tasks add the compose add-on for their own run. To keep Nautobot attached to the lab network on every `invoke start`, add it to `compose_files` in `invoke.yml`:
+
+```yaml
+---
+nautobot_golden_config_extension_yang:
+  compose_files:
+    - "docker-compose.base.yml"
+    - "docker-compose.redis.yml"
+    - "docker-compose.postgres.yml"
+    - "docker-compose.dev.yml"
+    - "docker-compose.clab.yml"
+```
+
+!!! note
+    With the add-on in `compose_files`, the Nautobot containers have `GC_EXTENSION_YANG_LAB=1` set, so `invoke unittest` also runs the lab integration tests.
+
+Lab integration tests never touch devices outside this topology.
 
 ### App Configuration Schema
 

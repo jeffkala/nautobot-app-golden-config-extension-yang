@@ -1,51 +1,29 @@
 # Golden Config – YANG Extension
 
-<!--
-Developer Note - Remove Me!
-
-The README will have certain links/images broken until the PR is merged into `develop`. Update the GitHub links with whichever branch you're using (main etc.) if different.
-
-The logo of the project is a placeholder (docs/images/icon-golden-config-extension-yang.png) - please replace it with your app icon, making sure it's at least 200x200px and has a transparent background!
-
-To avoid extra work and temporary links, make sure that publishing docs (or merging a PR) is done at the same time as setting up the docs site on RTD, then test everything.
--->
-
 <p align="center">
   <img src="https://raw.githubusercontent.com/jeffkala/nautobot-app-golden-config-extension-yang/develop/docs/images/icon-golden-config-extension-yang.png" class="logo" height="200px">
   <br>
   <a href="https://github.com/jeffkala/nautobot-app-golden-config-extension-yang/actions"><img src="https://github.com/jeffkala/nautobot-app-golden-config-extension-yang/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://nautobot-app-golden-config-extension-yang.readthedocs.io/en/latest/"><img src="https://readthedocs.org/projects/nautobot-app-golden-config-extension-yang/badge/"></a>
-  <a href="https://pypi.org/project/golden-config-extension-yang/"><img src="https://img.shields.io/pypi/v/golden-config-extension-yang"></a>
-  <a href="https://pypi.org/project/golden-config-extension-yang/"><img src="https://img.shields.io/pypi/dm/golden-config-extension-yang"></a>
+  <a href="https://pypi.org/project/nautobot-app-golden-config-extension-yang/"><img src="https://img.shields.io/pypi/v/nautobot-app-golden-config-extension-yang"></a>
+  <a href="https://pypi.org/project/nautobot-app-golden-config-extension-yang/"><img src="https://img.shields.io/pypi/dm/nautobot-app-golden-config-extension-yang"></a>
   <br>
   An <a href="https://networktocode.com/nautobot-apps/">App</a> for <a href="https://nautobot.com/">Nautobot</a>.
 </p>
 
 ## Overview
 
-> Developer Note: Add a long (2-3 paragraphs) description of what the App does, what problems it solves, what functionality it adds to Nautobot, what external systems it works with etc.
+Golden Config – YANG Extension adds model-driven (YANG) configuration compliance to [Nautobot Golden Config](https://docs.nautobot.com/projects/golden-config/en/latest/). It discovers which YANG modules each software version actually supports, lets you adopt the modules you care about, and points Golden Config compliance rules at YANG paths instead of CLI sections. Configuration is retrieved over gNMI or NETCONF, normalized to RFC 7951 JSON with libyang, validated against the device's exact schema, and compared by Golden Config, so results show up in the same compliance views as CLI rules.
 
-### Screenshots
+The app is built for network engineers, not YANG developers: no model repositories to manage, no YANG to write, native and OpenConfig models treated equally, and normalization that ignores defaults and list order so diffs only show real drift. Golden Config is a hard dependency; this app adds only the YANG-specific parts.
 
-> Developer Note: Add any representative screenshots of the App in action. These images should also be added to the `docs/user/app_use_cases.md` section.
+Device I/O, discovery and normalization live in [`yang-adapters`](https://github.com/jeffkala/nautobot-app-golden-config-extension-yang/tree/develop/yang-adapters), a plain Python library in this repository with no Nautobot dependency.
 
-> Developer Note: Place the files in the `docs/images/` folder and link them using only full URLs from GitHub, for example: `![Overview](https://raw.githubusercontent.com/jeffkala/nautobot-app-golden-config-extension-yang/develop/docs/images/app-overview.png)`. This absolute static linking is required to ensure the README renders properly in GitHub, the docs site, and any other external sites like PyPI.
-
-More screenshots can be found in the [Using the App](https://nautobot-app-golden-config-extension-yang.readthedocs.io/en/latest/user/app_use_cases/) page in the documentation. Here's a quick overview of some of the app's added functionality:
-
-![](https://raw.githubusercontent.com/jeffkala/nautobot-app-golden-config-extension-yang/develop/docs/images/placeholder.png)
-
-## Try it out!
-
-> Developer Note: Only keep this section if appropriate. Update link to correct sandbox.
-
-This App is installed in the Nautobot Community Sandbox found over at [demo.nautobot.com](https://demo.nautobot.com/)!
-
-> For a full list of all the available always-on sandbox environments, head over to the main page on [networktocode.com](https://www.networktocode.com/nautobot/sandbox-environments/).
+> **Note:** The app is in early development (version `0.1.0a0`). The scaffolding, library skeleton and SR Linux lab are in place; discovery, adoption and compliance arrive in the next phases. See the [Release Notes](https://nautobot-app-golden-config-extension-yang.readthedocs.io/en/latest/admin/release_notes/).
 
 ## Documentation
 
-Full documentation for this App can be found over on the [Nautobot Docs](https://docs.nautobot.com) website:
+Full documentation for this App can be found on [Read the Docs](https://nautobot-app-golden-config-extension-yang.readthedocs.io/en/latest/):
 
 - [User Guide](https://nautobot-app-golden-config-extension-yang.readthedocs.io/en/latest/user/app_overview/) - Overview, Using the App, Getting Started.
 - [Administrator Guide](https://nautobot-app-golden-config-extension-yang.readthedocs.io/en/latest/admin/install/) - How to Install, Configure, Upgrade, or Uninstall the App.

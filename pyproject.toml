@@ -1,5 +1,5 @@
 [tool.poetry]
-name = "golden-config-extension-yang"
+name = "nautobot-app-golden-config-extension-yang"
 version = "0.1.0a0"
 description = "Model-driven (YANG) compliance for Nautobot Golden Config"
 authors = ["Jeff Kala <jeff.l.kala@gmail.com>"]
@@ -13,7 +13,6 @@ classifiers = [
     "Intended Audience :: Developers",
     "Development Status :: 5 - Production/Stable",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -28,9 +27,12 @@ include = [
 ]
 
 [tool.poetry.dependencies]
-python = ">=3.10,<3.15"
+python = ">=3.11,<3.15"
 # Used for local development
-nautobot = ">=3.1.0,<4.0.0"
+nautobot = ">=3.2.11,<4.0.0"
+nautobot-golden-config = ">=3.1.0,<4.0.0"
+nautobot-plugin-nornir = ">=3.4.0,<4.0.0"
+yang-adapters = { path = "yang-adapters", develop = true }
 
 [tool.poetry.group.dev.dependencies]
 coverage = "*"
@@ -50,7 +52,6 @@ to-json-schema = "*"
 jsonschema = "*"
 djlint = ">=1.36.4,<2.0.0"
 djhtml = ">=3.0.8,<4.0.0"
-tomli = { version = "*", markers = "python_version < '3.11'" }  # tomli is included in the stdlib as of Python 3.11
 
 [tool.poetry.group.docs.dependencies]
 # Render custom markdown for version added/changed/remove notes
@@ -98,7 +99,7 @@ notes = """,
 
 [tool.ruff]
 line-length = 120
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = [
@@ -134,6 +135,10 @@ convention = "google"
     "D",
 ]
 "nautobot_golden_config_extension_yang/tests/*" = [
+    "D",
+    "S"
+]
+"yang-adapters/tests/*" = [
     "D",
     "S"
 ]
