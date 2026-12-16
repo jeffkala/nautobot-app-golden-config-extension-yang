@@ -3627,26 +3627,34 @@ nautobot = ">=3.0.0,<4.0.0"
 
 [[package]]
 name = "nautobot-golden-config"
-version = "3.1.0"
+version = "3.1.1a0"
 description = "An app for configuration on nautobot"
 optional = false
-python-versions = "<3.15,>=3.10"
+python-versions = ">=3.10,<3.15"
 groups = ["main"]
-files = [
-    {file = "nautobot_golden_config-3.1.0-py3-none-any.whl", hash = "sha256:bd8e2a333ab63c3f21ee4a9a6716a39d34671fa644ac7280c9e5cba39f49b372"},
-    {file = "nautobot_golden_config-3.1.0.tar.gz", hash = "sha256:253bf3aceafc7ce8fbe8aa043368e24f46e72eb7fa2dd7fa495062537bb5005d"},
-]
+files = []
+develop = false
 
 [package.dependencies]
 deepdiff = ">=8.6.1,<9.0.0"
 django-pivot = ">=1.9.0,<1.10.0"
-hier-config = ">=3.4.1,<4.0.0"
+hier-config = "^3.4.1"
 nautobot = ">=3.1.0,<4.0.0"
 nautobot-capacity-metrics = ">=4.0.0,<5.0.0"
 nautobot-plugin-nornir = ">=3.4.0,<4.0.0"
-netutils = ">=1.17.0,<2.0.0"
-toml = ">=0.10.2,<0.11.0"
-xmldiff = ">=2.6.3,<3.0.0"
+netutils = "^1.17.0"
+toml = "^0.10.2"
+xmldiff = "^2.6.3"
+
+[package.extras]
+all = ["libyang (>=3.3.0,<3.4.0)"]
+yang = ["libyang (>=3.3.0,<3.4.0)"]
+
+[package.source]
+type = "git"
+url = "https://github.com/nautobot/nautobot-app-golden-config.git"
+reference = "yang-compliance"
+resolved_reference = "6674c886dce0825ff61f424f6f21921d66dabf88"
 
 [[package]]
 name = "nautobot-plugin-nornir"
@@ -7331,4 +7339,4 @@ all = []
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.15"
-content-hash = "0682e342b7faac768ca3cb4c8f37185f68c79d4599a58bded2057d69f11c0f4c"
+content-hash = "472f47d2f0c7736b2cf5298051e3735e96fa463ee8617e01f42eec07e3f579d9"

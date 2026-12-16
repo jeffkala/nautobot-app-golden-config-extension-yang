@@ -1,0 +1,1 @@
+Added libyang normalization of device replies and intended documents to RFC 7951 JSON: lists sorted by key unless user-ordered, defaults and state removed, and NETCONF and gNMI replies giving identical results.

@@ -1,0 +1,223 @@
+"""Normalize device replies and intended documents to RFC 7951 JSON with libyang (SPEC section 8).
+
+Every document goes through the same steps, so backup and intended data compare only on content:
+
+- parse against the compiled schema; nodes of modules the schema does not hold are dropped,
+- drop state (`config false`) nodes,
+- sort `ordered-by system` lists by key and leaf-lists by value (libyang does this while parsing);
+  `ordered-by user` lists keep their order,
+- leave out leaves set to their schema default, unless `strip_defaults` is off.
+
+Documents for one path are RESTCONF-shaped (RFC 8040): `{"<module>:<target node>": value}`.
+"""
+
+import json
+from collections.abc import Iterable, Mapping
+from typing import Any
+from urllib.parse import unquote
+
+import libyang
+from lxml import etree
+
+from yang_adapters import paths, xmlsafe
+from yang_adapters.adapters.base import CanonicalPath, RawResponse
+from yang_adapters.schema import CompiledSchema
+
+
+class NormalizeError(ValueError):
+    """Raised when data cannot be parsed against the schema."""
+
+
+def _member(segment: paths.Segment, parent_module: str | None) -> str:
+    """RFC 7951 member name: module-qualified at the top and wherever the module changes."""
+    return segment.name if segment.module == parent_module else f"{segment.module}:{segment.name}"
+
+
+def _matches(entry: Any, keys: tuple[tuple[str, str], ...]) -> bool:
+    return isinstance(entry, dict) and all(str(entry.get(key)) == value for key, value in keys)
+
+
+def top_level_key(path: CanonicalPath | str) -> str:
+    """The member name a RESTCONF server returns for `path`: its target node, module-qualified."""
+    target = paths.parse(path)[-1]
+    return f"{target.module}:{target.name}"
+
+
+def extract(tree: Mapping, path: CanonicalPath | str) -> dict:
+    """Return the RESTCONF-shaped document for `path` from a full RFC 7951 tree; `{}` when nothing is there.
+
+    A path ending in a list without keys returns every entry; with keys, the one matching entry.
+
+    Raises:
+        paths.PathError: When a list before the target node has no keys, so the path names no single node.
+    """
+    segments = paths.parse(path)
+    current: Any = tree
+    module = None
+    for index, segment in enumerate(segments):
+        last = index == len(segments) - 1
+        current = current.get(_member(segment, module)) if isinstance(current, dict) else None
+        module = segment.module
+        if current is None:
+            return {}
+        if isinstance(current, list) and segment.keys:
+            entries = [entry for entry in current if _matches(entry, segment.keys)]
+            if not entries:
+                return {}
+            current = entries if last else entries[0]
+        elif isinstance(current, list) and not last:
+            raise paths.PathError(f"List `{segment.name}` needs keys to select an entry: {path}")
+    return {top_level_key(path): current}
+
+
+def embed(document: Mapping, path: CanonicalPath | str) -> dict:
+    """Place a RESTCONF-shaped document for `path` back into a full RFC 7951 tree (the inverse of `extract`)."""
+    if not document:
+        return {}
+    segments = paths.parse(path)
+    value = document[top_level_key(path)]
+    for index in range(len(segments) - 1, -1, -1):
+        segment = segments[index]
+        parent_module = segments[index - 1].module if index else None
+        if segment.keys and index < len(segments) - 1:
+            value = [{**dict(segment.keys), **value}]
+        value = {_member(segment, parent_module): value}
+    return value
+
+
+def _merge(target: dict, source: Mapping) -> None:
+    for key, value in source.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _merge(target[key], value)
+        else:
+            target[key] = value
+
+
+def _gnmi_tree(reply: Mapping, requested: Iterable[CanonicalPath | str]) -> dict:
+    """Assemble gNMI GetResponse updates (`path`, `val`) into one RFC 7951 tree.
+
+    Servers may leave the first element unqualified. Its module comes from the requested path with the same
+    first node and gNMI origin (`origin` on the notification, set by `GnmiAdapter`), so `openconfig-system:system`
+    and a native `system` requested together stay apart.
+    """
+    modules = {}
+    for path in requested:
+        first = paths.parse(path)[0]
+        modules.setdefault((paths.default_gnmi_origin(path) or "", first.name), first.module)
+    tree: dict = {}
+    for notification in reply.get("notification") or []:
+        origin = notification.get("origin") or ""
+        for update in notification.get("update") or []:
+            text = update["path"].strip("/")
+            first = text.split("/", 1)[0].split("[", 1)[0]
+            if ":" not in first and (origin, first) in modules:
+                text = f"{modules[origin, first]}:{text}"
+            segments = paths.parse(text)
+            value = update.get("val")
+            if segments[-1].keys and isinstance(value, dict):
+                value = [{**dict(segments[-1].keys), **value}]
+            _merge(tree, embed({top_level_key(text): value}, text))
+    return tree
+
+
+def _xml_children(xml: bytes | str) -> str:
+    """The children of a NETCONF `<data>` reply, serialized as sibling elements."""
+    root = xmlsafe.fromstring(xml)
+    return "".join(etree.tostring(child, encoding="unicode") for child in root)
+
+
+def _drop_state(trees: list) -> list:
+    """Remove state (`config false`) nodes; return the top-level trees that are configuration.
+
+    State subtrees below the top are unlinked and freed. Top-level state trees are only unlinked: the caller
+    frees every top-level tree once.
+    """
+    for node in [
+        node
+        for tree in trees
+        for node in tree.iter_tree()
+        if node.parent() is not None and node.schema().config_false() and not node.parent().schema().config_false()
+    ]:
+        node.unlink()
+        node.free(with_siblings=False)
+    kept = []
+    for tree in trees:
+        if tree.schema().config_false():
+            tree.unlink()
+        else:
+            kept.append(tree)
+    return kept
+
+
+def _normalized(compiled: CompiledSchema, data: str, fmt: str, strip_defaults: bool) -> dict:
+    """Parse `data` against the schema, drop state, and print it back as RFC 7951 JSON."""
+    try:
+        top = compiled.context.parse_data_mem(data, fmt, parse_only=True, json_string_datatypes=fmt == "json")
+    except libyang.LibyangError as error:
+        raise NormalizeError(str(error)) from error
+    if top is None:
+        return {}
+    try:
+        trees = list(top.siblings())
+        kept = _drop_state(trees)
+        if not kept:
+            return {}
+        text = kept[0].print_mem("json", with_siblings=True, pretty=False, trim_default_values=strip_defaults)
+        return json.loads(text) if text else {}
+    finally:
+        for tree in trees:
+            tree.free(with_siblings=False)
+
+
+def normalize_tree(compiled: CompiledSchema, tree: Mapping, *, strip_defaults: bool = True) -> dict:
+    """Normalize a full RFC 7951 tree."""
+    return _normalized(compiled, json.dumps(tree), "json", strip_defaults) if tree else {}
+
+
+def normalize_document(
+    compiled: CompiledSchema, document: Mapping, path: CanonicalPath | str, *, strip_defaults: bool = True
+) -> dict:
+    """Normalize a RESTCONF-shaped document for `path`, such as an intended snippet or a stored backup."""
+    return extract(normalize_tree(compiled, embed(document, path), strip_defaults=strip_defaults), path)
+
+
+def response_tree(compiled: CompiledSchema, response: RawResponse, requested: Iterable[CanonicalPath | str]) -> dict:
+    """Turn a `get_config` reply (NETCONF XML or gNMI JSON) into one RFC 7951 tree, without state, defaults kept.
+
+    Defaults are stripped per rule later, by `normalize_document`.
+    """
+    if response.encoding == "xml":
+        children = _xml_children(response.data)
+        return _normalized(compiled, children, "xml", strip_defaults=False) if children else {}
+    return normalize_tree(compiled, _gnmi_tree(json.loads(response.data), requested), strip_defaults=False)
+
+
+def restconf_to_canonical(compiled: CompiledSchema, path: str) -> str:
+    """Translate a RESTCONF path (`/restconf/data/mod:a/list=k1,k2`) to a canonical path.
+
+    Segments before the first module-qualified one are the server's root. Key names come from the schema.
+
+    Raises:
+        paths.PathError: When there is no module-qualified segment, or a keyed node is not a list in the schema.
+    """
+    segments = path.strip("/").split("/")
+    start = next((i for i, seg in enumerate(segments) if ":" in seg.split("=", 1)[0]), None)
+    if start is None:
+        raise paths.PathError(f"No `module:node` segment in RESTCONF path: {path}")
+    canonical, schema_path = [], []
+    for segment in segments[start:]:
+        node, sep, values = segment.partition("=")
+        module, _, name = node.rpartition(":")
+        schema_path.append(f"{module}:{name}" if module else name)
+        if not sep:
+            canonical.append(node)
+            continue
+        found = list(compiled.context.find_path("/" + "/".join(schema_path)))
+        if not found or not isinstance(found[0], libyang.SList):
+            raise paths.PathError(f"`{node}` is not a list in the schema: {path}")
+        keys = [key.name() for key in found[0].keys()]
+        key_values = [unquote(value) for value in values.split(",")]
+        if len(keys) != len(key_values):
+            raise paths.PathError(f"`{node}` has keys {keys}, got {len(key_values)} value(s): {path}")
+        canonical.append(node + "".join(f"[{key}={value}]" for key, value in zip(keys, key_values)))
+    return "/".join(canonical)

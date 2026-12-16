@@ -402,3 +402,17 @@ In-scope modules are those named in catalog paths, plus their deviation modules 
 
 **Consequences:** The first view of a SchemaSet's paths compiles its modules (about one second for the SR Linux catalog scope); later views use the cache. Pre-flight cannot check constraints that need the whole configuration, because intended data usually covers part of it.
 
+
+## ADR-0030: Phase 2 builds on the Golden Config YANG rule type (nautobot-app-golden-config#1185)
+**Status:** Accepted
+
+**Context:** SPEC Q1 (where structured backups live) and Q2 (CLI and YANG rules on one device) were open for Phase 2. The SPEC prefers an upstream GC change (ADR-0008 items 1–3) over a parallel pipeline in this app. Draft PR nautobot/nautobot-app-golden-config#1185 adds a `yang` config type: one RESTCONF-style path per rule, a backup file and an intended Jinja snippet per path, per-path compliance, and platforms that mix `yang` rules with CLI, JSON or XML rules. Backups come from a dispatcher method, `get_yang_config(paths)`, set per platform with GC's `custom_dispatcher`. As drafted, `ComplianceRule.clean()` allowed one `yang` rule per `module:container` per platform, so OpenConfig NTP, SSH, AAA, banner and logging (all under `openconfig-system:system`) could not be separate rules.
+
+**Decision:**
+
+- The dev environment tracks the PR branch: `nautobot-golden-config` is a git dependency on `yang-compliance`, and `poetry.lock` pins the resolved commit. Released GC is used again once #1185 ships.
+- #1185 was changed upstream to name each rule's files after the full path below the server root (`<container>/<module>[/<subpath>].json`), to check uniqueness on those files, and to expect the RFC 8040 top-level key of the target node in intended snippets. Each catalog control can then be its own rule.
+- This app does not build its own backup job, intended store or compliance loop. It adds what is YANG-specific: a `get_yang_config` dispatcher for `nokia_srl` over gNMI and NETCONF (through `yang-adapters`), libyang normalization, normalization-aware compliance through GC's `get_custom_compliance` hook, rule authoring from discovered paths, human-readable intended validation against the device's SchemaSet, and drift acceptance.
+- GC's own `yang` extra and `yang_models_path` validation are not used: validation uses the SchemaSet bound to the device's software version.
+
+**Consequences:** Q1 and Q2 are answered by GC: backups and intended documents live in GC's Git repositories, one file per rule path, and mixed platforms work. Until #1185 is released, installing this app needs the GC branch. Remediation for `yang` rules stays out of scope, as in #1185.

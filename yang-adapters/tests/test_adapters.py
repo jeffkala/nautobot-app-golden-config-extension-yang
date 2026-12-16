@@ -44,17 +44,32 @@ class TestGnmiAdapter(unittest.TestCase):
         self.assertEqual(client_class.call_args.kwargs["target"], ("192.0.2.1", 57400))
 
     @mock.patch("yang_adapters.adapters.gnmi.gNMIclient")
-    def test_get_config_one_request_with_origins(self, client_class):
+    def test_get_config_one_request_per_origin(self, client_class):
         fixture = json.loads((FIXTURES / "gnmi" / "get_config_openconfig_system.json").read_text())
         client = client_class.return_value = _gnmi_client(get=fixture)
         response = self.adapter.get_config(
-            ["openconfig-system:system/config/login-banner", "srl_nokia-system:system/srl_nokia-ntp:ntp"]
+            [
+                "openconfig-system:system/config/login-banner",
+                "srl_nokia-system:system/srl_nokia-ntp:ntp",
+                "openconfig-system:system/ntp",
+            ]
         )
-        client.get.assert_called_once_with(
-            path=["openconfig:/system/config/login-banner", "/system/ntp"], datatype="config", encoding="json_ietf"
+        self.assertEqual(
+            client.get.call_args_list,
+            [
+                mock.call(
+                    path=["openconfig:/system/config/login-banner", "openconfig:/system/ntp"],
+                    datatype="config",
+                    encoding="json_ietf",
+                ),
+                mock.call(path=["/system/ntp"], datatype="config", encoding="json_ietf"),
+            ],
         )
         self.assertEqual(response.encoding, "json_ietf")
-        self.assertEqual(json.loads(response.data), fixture)
+        self.assertEqual(
+            [notification["origin"] for notification in json.loads(response.data)["notification"]],
+            ["openconfig"] * len(fixture["notification"]) + [""] * len(fixture["notification"]),
+        )
 
     def test_no_schema_source_and_no_set(self):
         self.assertIsNone(self.adapter.fetch_schema("openconfig-system", None))

@@ -59,11 +59,28 @@ class GnmiAdapter:
         return None
 
     def get_config(self, paths_: list[CanonicalPath]) -> RawResponse:
-        """Get configuration (no state) for all paths in one request, as JSON_IETF."""
-        gnmi_paths = [paths.to_gnmi(path, self.origin) for path in paths_]
+        """Get configuration (no state) for all paths as JSON_IETF, in one request per gNMI origin.
+
+        Servers such as SR Linux reject a Get that mixes origins, so OpenConfig and native paths go in separate
+        requests on one connection; their notifications are returned together, each with the `origin` it was
+        requested with.
+        """
+        by_origin: dict[str, list[str]] = {}
+        for path in paths_:
+            gnmi_path = paths.to_gnmi(path, self.origin)
+            origin = gnmi_path.split(":/", 1)[0] if ":/" in gnmi_path else ""
+            by_origin.setdefault(origin, []).append(gnmi_path)
+        notifications = []
         with self._client() as client:
-            response = client.get(path=gnmi_paths, datatype="config", encoding="json_ietf")
-        return RawResponse(encoding="json_ietf", data=json.dumps(response, sort_keys=True).encode())
+            for origin, gnmi_paths in by_origin.items():
+                response = client.get(path=gnmi_paths, datatype="config", encoding="json_ietf")
+                # Replies leave the origin out of their paths; keep it so the first node's module can be resolved.
+                notifications.extend(
+                    {**notification, "origin": origin} for notification in response.get("notification") or []
+                )
+        return RawResponse(
+            encoding="json_ietf", data=json.dumps({"notification": notifications}, sort_keys=True).encode()
+        )
 
     def set_config(self, changes: list[Change], dry_run: bool = True) -> SetResult:
         """Not implemented: configuration changes arrive with remediation."""
