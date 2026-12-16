@@ -11,12 +11,16 @@ from dataclasses import dataclass, field
 
 import libyang
 
+from yang_adapters import paths as canonical_paths
+from yang_adapters.adapters.base import DiscoveredModule
+
 DATA_NODES = (libyang.SNode.CONTAINER, libyang.SNode.LIST, libyang.SNode.LEAF, libyang.SNode.LEAFLIST)
 _DEPENDENCY = re.compile(r"(?<![\w.-])(?:import|include)\s+([\w.-]+)\s*[{;]")
 # Comments and quoted strings (descriptions) are removed first so their text cannot look like an import.
 _NOISE = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'[^\']*\'', re.DOTALL)
 
 
+_REVISION = re.compile(r"(?<![\w.-])revision\s+\"?(\d{4}-\d{2}-\d{2})\"?\s*[{;]")
 _FEATURE = re.compile(r"(?<![\w.-])feature\s+([\w.-]+)\s*[{;]")
 _INCLUDE = re.compile(r"(?<![\w.-])include\s+([\w.-]+)\s*[{;]")
 
@@ -28,6 +32,19 @@ def defined_features(name: str, sources: Mapping[str, str]) -> set[str]:
     for submodule in _INCLUDE.findall(text):
         features |= set(_FEATURE.findall(_NOISE.sub(" ", sources.get(submodule, ""))))
     return features
+
+
+def source_revision(source: str) -> str | None:
+    """Return the newest `revision` date in a YANG source, or `None` when it has none."""
+    text = re.sub(r"/\*.*?\*/|//[^\n]*", " ", source, flags=re.DOTALL)
+    return max(_REVISION.findall(text), default=None)
+
+
+def scope_roots(catalog: Iterable[str], modules: Iterable[DiscoveredModule]) -> set[str]:
+    """Return the modules catalog paths name, plus the modules that deviate them (SPEC 6.0 scope roots)."""
+    roots = {segment.module for path in catalog for segment in canonical_paths.parse(path) if segment.module}
+    deviations = {module.name: module.deviations for module in modules}
+    return roots | {deviation for root in roots for deviation in deviations.get(root, ())}
 
 
 def dependencies(source: str) -> set[str]:
@@ -167,6 +184,12 @@ _DEFAULT_MISMATCH = re.compile(
     r'Invalid deviation deleting "default" property "([\w.-]+):([\w.-]+)" which does not match '
     r'the target\'s property value "\2"'
 )
+
+
+def module_paths(index: Mapping[str, "PathInfo"], module: str) -> dict[str, "PathInfo"]:
+    """Return the indexed paths that pass through a node of `module`, including nodes it augments in."""
+    marker = f"{module}:"
+    return {path: info for path, info in index.items() if path.startswith(marker) or f"/{marker}" in path}
 
 
 def is_submodule(source: str) -> bool:

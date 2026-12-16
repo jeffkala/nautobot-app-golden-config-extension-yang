@@ -361,6 +361,7 @@ In-scope modules are those named in catalog paths, plus their deviation modules 
 - New model `YangPlatformSetting` (one per Platform) holds the default protocol for YANG rules. Discovery sets it from the protocols that worked, preferring gNMI, then NETCONF, then RESTCONF. `overridden` marks a user's choice, which discovery then leaves alone. `YangRuleExtension.protocol` empty means "use this default" (MH-8).
 - `SchemaMember.in_scope` marks catalog-scope modules (SPEC 6.0); only those have source stored and compiled. `YangModule` rows outside the scope are inventory rows with empty `source` and `sha256`. `YangModule` is unique on `(name, revision, sha256)`, so a same-revision source change is a second row, listed by `conflicting_revisions`.
 - `SchemaSet` gains `compile_status = pending` (before the compile runs) and `missing_imports`, a list of module names.
+- `SchemaSet.fingerprint` hashes the module set (SPEC 5's fingerprint, stored as `inventory_fingerprint`) together with the SHA-256 of each in-scope source. With SPEC 5's fingerprint alone, a new version advertising the same names and revisions reused the old version's SchemaSet without fetching anything, so a source changed under an unchanged revision went unseen (MH-7). Discovery skips the fetch only when the version is already bound to a set with the same inventory fingerprint.
 - `TrackedPath` gains `leaf_type`, used by the upgrade impact report to flag type changes.
 - `ModuleAdoption.review_detail` holds the path diff recorded for `needs_review`. `adopted_by`, `adopted_at` and `review_detail` are not editable: the view sets `adopted_by` when the status changes, and the model stamps `adopted_at`.
 - `SchemaBinding` uniqueness with an empty `device_type` is enforced in `clean()`, because the database treats NULLs as distinct.
@@ -368,3 +369,19 @@ In-scope modules are those named in catalog paths, plus their deviation modules 
 - On delete: members, adoptions and tracked paths go with their SchemaSet; bindings go with their SoftwareVersion or DeviceType; `discovered_from` and `adopted_by` are cleared. Modules and SchemaSets in use are protected.
 
 **Consequences:** Deviation lookups ("what deviates X in this set") are a filter on member names. Protocol auto-selection has a place to live that a user can override without touching every rule.
+
+## ADR-0028: Schema discovery job
+**Status:** Accepted
+
+**Context:** SPEC 6.1 describes discovery per protocol. On SR Linux, NETCONF serves module source (`get-schema`), features and deviations; gNMI Capabilities lists module names and revisions only.
+
+**Decision:**
+
+- The `Discover YANG Schemas` job picks one representative device per selected Software Version (first by name with a primary IP and a platform network driver) and discovers it over NETCONF, then gNMI. Credentials come from the nautobot-plugin-nornir credentials class, as Golden Config's own jobs get them.
+- gNMI SchemaSets compile from the sources NETCONF fetched from the same device in the same run, with the features and deviations NETCONF reported, and say so in the compile log. Without NETCONF they use stored sources of the same name and revision and compile without deviations, also logged. The public-catalog fallback of SPEC 6.1 step 2 is not built: SR Linux serves every in-scope source over NETCONF. It is an open question for platforms that do not.
+- Each protocol runs in its own transaction. A failure (connection, RPC, database) is logged on the job, rolls back that protocol's rows and does not stop the other protocol or device. The job fails when no protocol worked for a device.
+- Where the YANG library lists a module twice (an implemented revision and an older import-only one), the implemented revision is fetched and in scope; the import-only revision is an inventory row.
+- Carry-forward compares against the version's previous binding, or for a new version, the platform's most recently discovered SchemaSet for the protocol.
+- The platform default protocol is the most preferred protocol that worked (gNMI, NETCONF, RESTCONF), unless a user set it.
+
+**Consequences:** Discovering both lab releases takes about 28 seconds per device. Run against the lab, discovery flagged three OpenConfig modules whose source differs between SR Linux 25.10.5 and 26.7.2 under the same revision date, among them `openconfig-mpls@2024-06-19`, where 26.7.2 adds `presence "presence"; // SRL deviation` to a container in place.

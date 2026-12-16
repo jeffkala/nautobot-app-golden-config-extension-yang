@@ -1,6 +1,7 @@
 import unittest
 
 from yang_adapters import schema
+from yang_adapters.adapters.base import DiscoveredModule
 
 BASE = """
 module lab-sys {
@@ -154,3 +155,32 @@ module lab-acl-dev {
             self.assertEqual(compiled.implemented, ("lab-sys",))
             self.assertTrue(compiled.errors[0].startswith("lab-bad: "))
             self.assertIn("lab-sys:system/hostname", compiled.index())
+
+
+class TestScopeHelpers(unittest.TestCase):
+    def test_source_revision_is_newest_and_ignores_comments(self):
+        source = (
+            'module m { /* revision 2099-01-01; */ revision "2024-01-01"; revision 2025-06-30 { description "x"; } }'
+        )
+        self.assertEqual(schema.source_revision(source), "2025-06-30")
+        self.assertIsNone(schema.source_revision("module m { }"))
+
+    def test_scope_roots_adds_deviations_of_named_modules(self):
+        modules = [
+            DiscoveredModule("openconfig-system", deviations=("srl-deviations",)),
+            DiscoveredModule("openconfig-interfaces", deviations=("other-deviations",)),
+        ]
+        roots = schema.scope_roots(
+            ["openconfig-system:system/ntp", "srl_nokia-system:system/srl_nokia-aaa:aaa"], modules
+        )
+        self.assertEqual(roots, {"openconfig-system", "srl-deviations", "srl_nokia-system", "srl_nokia-aaa"})
+
+    def test_module_paths_include_augmented_nodes(self):
+        index = {
+            "a:top": None,
+            "a:top/b:aug": None,
+            "a:top/b:aug/leaf": None,
+            "c:other": None,
+        }
+        self.assertEqual(set(schema.module_paths(index, "b")), {"a:top/b:aug", "a:top/b:aug/leaf"})
+        self.assertEqual(set(schema.module_paths(index, "a")), {"a:top", "a:top/b:aug", "a:top/b:aug/leaf"})

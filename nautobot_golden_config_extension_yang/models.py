@@ -64,7 +64,16 @@ class YangModule(PrimaryModel):  # pylint: disable=too-many-ancestors
 class SchemaSet(PrimaryModel):  # pylint: disable=too-many-ancestors
     """The module set one device advertises over one protocol, identified by its fingerprint."""
 
-    fingerprint = models.CharField(max_length=64, unique=True)
+    fingerprint = models.CharField(
+        max_length=64, unique=True, help_text="Hash of the advertised modules and the in-scope module sources."
+    )
+    inventory_fingerprint = models.CharField(
+        max_length=64,
+        db_index=True,
+        blank=True,
+        default="",
+        help_text="Hash of the advertised modules, features and deviations only.",
+    )
     protocol = models.CharField(max_length=20, choices=ProtocolChoices)
     discovered_at = models.DateTimeField(default=timezone.now)
     # A SchemaSet outlives the device it was first read from; other devices on the same version still bind to it.

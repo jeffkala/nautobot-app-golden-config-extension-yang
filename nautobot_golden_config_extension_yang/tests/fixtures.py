@@ -51,7 +51,10 @@ def create_schema_sets():
         (choices.ProtocolChoices.GNMI, choices.ProtocolChoices.NETCONF, choices.ProtocolChoices.RESTCONF)
     ):
         schema_set = models.SchemaSet.objects.create(
-            fingerprint=f"{index}" * 64, protocol=protocol, compile_status=choices.CompileStatusChoices.OK
+            fingerprint=f"{index}" * 64,
+            inventory_fingerprint=f"{index}" * 64,
+            protocol=protocol,
+            compile_status=choices.CompileStatusChoices.OK,
         )
         module = modules[index]
         models.SchemaMember.objects.create(schema_set=schema_set, module=module, in_scope=index == 0)
@@ -86,7 +89,9 @@ def create_spares():
     for index in range(3):
         models.YangModule.objects.create(name=f"spare-module-{index}", revision="2025-01-01")
         models.SchemaSet.objects.create(
-            fingerprint=f"spare{index}".ljust(64, "0"), protocol=choices.ProtocolChoices.GNMI
+            fingerprint=f"spare{index}".ljust(64, "0"),
+            inventory_fingerprint=f"spare{index}".ljust(64, "0"),
+            protocol=choices.ProtocolChoices.GNMI,
         )
 
 

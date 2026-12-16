@@ -6,8 +6,8 @@ import json
 from lxml import etree
 
 from yang_adapters.adapters.base import DiscoveredModule, DiscoveredModules
+from yang_adapters.constants import YANG_LIBRARY_NS
 
-YANG_LIBRARY_NS = "urn:ietf:params:xml:ns:yang:ietf-yang-library"
 RUNNING_DATASTORE = "running"
 _NS = {"yl": YANG_LIBRARY_NS}
 

@@ -7,9 +7,9 @@ from ncclient.operations.rpc import RPCError
 
 from yang_adapters import discovery, paths
 from yang_adapters.adapters.base import CanonicalPath, Change, DiscoveredModules, RawResponse, SetResult
+from yang_adapters.constants import NETCONF_BASE_NS, YANG_LIBRARY_NS
 
-YANG_LIBRARY_FILTER = f'<yang-library xmlns="{discovery.YANG_LIBRARY_NS}"/>'
-NETCONF_BASE_NS = "urn:ietf:params:xml:ns:netconf:base:1.0"
+YANG_LIBRARY_FILTER = f'<yang-library xmlns="{YANG_LIBRARY_NS}"/>'
 
 
 class NetconfAdapter:

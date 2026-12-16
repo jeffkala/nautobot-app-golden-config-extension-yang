@@ -33,6 +33,13 @@ class GnmiAdapter:
         self.timeout = timeout
         self.origin = origin
 
+    def __enter__(self):
+        """Return the adapter; each call opens its own gNMI channel."""
+        return self
+
+    def __exit__(self, *exc_info):
+        """Nothing to close."""
+
     def _client(self) -> gNMIclient:
         return gNMIclient(
             target=(self.host, self.port),
