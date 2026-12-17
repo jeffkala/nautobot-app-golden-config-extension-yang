@@ -701,6 +701,7 @@ Future items. Each needs a user problem the slimmer design cannot solve:
 - **Mixed CLI and YANG rules on one platform:** needs per-rule config types in Golden Config (ADR-0008 item 2), or a dispatcher that writes both a CLI and a JSON backup.
 - **Per-rule normalization:** ignored paths, keeping defaults, and a gNMI origin per rule. It is a candidate for Golden Config's pre-compare hook (ADR-0008 item 5).
 - **More than one protocol's schema per version:** needed only if operators read different paths over different protocols.
+- **Pruning module sources no schema uses:** deleting a schema, or rediscovering it with a different module set, leaves its `YangModule` rows. They are harmless, and discovery uses them as the fallback source when a device does not serve a module. Pruning would have to keep that fallback, and must not race a discovery run that has stored a module but not yet saved the schema that refers to it.
 - **Drift acceptance in Golden Config:** ADR-0008 item 7.
 - **Benchmark import for catalog authors:** turn a STIG XCCDF file (or a licensed CIS export) into a draft catalog, as ADR-0036 did. It would come back as a catalog-author command next to `invoke lab-map-controls`, or in the app if organizations build packs inside Nautobot without the repository.
 

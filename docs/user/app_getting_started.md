@@ -1,30 +1,55 @@
 # Getting Started with the App
 
-This guide takes you from an installed app to YANG compliance results on two Nokia SR Linux lab devices, then to fixing the drift through a Golden Config config plan. Apart from discovery, every job you run is one of Golden Config's own. You never write Python or YANG.
+This guide starts where you are after installing the app: Nautobot already has your devices, and nothing is set up yet for Golden Config or YANG. It takes you to YANG compliance results, then to fixing the drift through a Golden Config config plan. Apart from discovery, every job you run is one of Golden Config's own. You never write Python or YANG.
 
-## Install the App
+## What You Need
 
-Follow the [Installation Guide](../admin/install.md). Besides enabling the app, it adds three Golden Config settings that hand SR Linux to the app: the custom dispatcher, the custom compliance function and the custom remediation function.
+- The app installed as the [Installation Guide](../admin/install.md) describes. Besides enabling the app, it adds three Golden Config settings that hand YANG platforms to the app: the custom dispatcher, the custom compliance function and the custom remediation function.
+- Devices that Nautobot can reach, each with:
+    - a platform whose network driver is `nokia_srl`;
+    - a software version;
+    - a primary IPv4 address;
+    - a secrets group with a username and a password, which nautobot-plugin-nornir uses for every gNMI and NETCONF connection.
 
-## Step 1 – Start the Lab
+> _Note: To try the app without your own devices, use the development environment's SR Linux lab. Follow the [Development Environment](../dev/dev_environment.md) guide, set `NAUTOBOT_YANG_LAB_USERNAME` and `NAUTOBOT_YANG_LAB_PASSWORD` in `development/creds.env`, and run `invoke lab-up`. It deploys `srl1` (an older SR Linux release) and `srl2` (the current one), creates the inventory above and does all of Step 1 for you, so you can go straight to Step 2. The lab devices start without the security baseline, so the first compliance run has drift to fix._
 
-The quickest way to try the app is the development environment with its SR Linux lab, which needs only Docker:
+## Step 1 – Set Up Golden Config for YANG
 
-1. Follow the [Development Environment](../dev/dev_environment.md) guide to build and start Nautobot, and set `NAUTOBOT_YANG_LAB_USERNAME` and `NAUTOBOT_YANG_LAB_PASSWORD` in `development/creds.env`.
-2. Run `invoke lab-up`. It deploys `srl1` (an older SR Linux release) and `srl2` (the current one) with containerlab and creates in Nautobot:
-    - the Location, Platform (network driver `nokia_srl`), Software Versions, Devices, management IPs and Secrets Group;
-    - three Git repositories served by a lab Git server: backups, intended, and the **YANG Lab Control Pack**, which provides Golden Config properties (a compliance feature and a JSON rule per control) and the Jinja templates;
-    - a Golden Config setting named "YANG Lab", scoped to the lab devices;
-    - a config context with the security baseline the devices should meet;
-    - a custom remediation setting for the platform;
-    - an approval workflow for Golden Config's **Deploy Config Plans** job;
-    - and it enables the jobs the lab uses, since Nautobot installs jobs disabled.
+Golden Config does the backup, intended, compliance and remediation work, so most of the setup is Golden Config's own. In the Nautobot UI:
 
-The lab devices start without the baseline, so the first compliance run shows drift. That is the point: you get something to fix.
+1. **Intended data.** Add a config context under the `security_baseline` key with the settings your devices should have, and assign it to them. The lab's `lab/golden-config/config_context.yml` is a complete example.
+2. **Git repositories.** Add three repositories:
+    - one that provides **backup configs**;
+    - one that provides **intended configs**;
+    - the **control pack**, which provides **Jinja templates** and **Golden Config properties**. When it syncs, Golden Config creates a compliance feature and a JSON rule for each security control of the platform. See [Using the Control Pack](app_use_cases.md#using-the-control-pack) for what the pack contains.
+3. **GraphQL query.** Add the query that feeds the intended template. The pack's template needs the hostname, the config context and the platform's network driver:
+
+    ```graphql
+    query ($device_id: ID!) {
+      device(id: $device_id) {
+        hostname: name
+        config_context
+        location { name }
+        platform { network_driver }
+      }
+    }
+    ```
+
+4. **Golden Config setting.** Scope it to your devices with a dynamic group, and set:
+    - the backup and intended repositories, with the path template `{{ obj.name }}.cfg`;
+    - the control pack as the Jinja repository, with the path template `{{ obj.platform.network_driver }}.j2`;
+    - the GraphQL query above as the SoT aggregation query.
+5. **Remediation setting.** Add one for the platform with the type **CUSTOM_REMEDIATION**. The app provides that remediation.
+6. **Jobs.** Nautobot installs jobs disabled. Enable **Discover YANG Schemas** and the Golden Config jobs you will run: **Execute All Golden Configuration Jobs - Multiple Device** (or **Backup Configurations**, **Generate Intended Configurations** and **Perform Configuration Compliance**), **Generate Config Plans** and **Deploy Config Plans**.
+
+Two settings are optional:
+
+- **Device verification.** gNMI TLS verification and NETCONF host-key checks are off by default. Turn them on per device with a config context, as described in [Device Verification](../admin/install.md#device-verification). The lab's `lab/connection_options.yml` is an example.
+- **Deploy approval.** To require an approval before any deployment runs, add a Nautobot approval workflow for the **Deploy Config Plans** job. The lab creates one.
 
 ## Step 2 – Discover the Schemas
 
-Run the job **Discover YANG Schemas** for the lab's two software versions. For each version, it asks one device which YANG modules it supports and picks the protocol (gNMI, then NETCONF, then RESTCONF). It fetches the modules the rules and the control catalog need, and compiles them. It then reads every rule path once to check that the device returns data there.
+Run the job **Discover YANG Schemas** for your devices' software versions. For each version, it asks one device which YANG modules it supports and picks the protocol (gNMI, then NETCONF, then RESTCONF). It fetches the modules the rules and the control catalog need, and compiles them. It then reads every rule path once to check that the device returns data there.
 
 When it finishes, open a Software Version and choose the **YANG** tab. It shows the schema, the status of each rule path and a browser of the schema's paths:
 
@@ -35,13 +60,13 @@ When it finishes, open a Software Version and choose the **YANG** tab. It shows 
 
 ## Step 3 – Run Golden Config
 
-Run Golden Config's **Execute All Golden Configuration Jobs - Multiple Device** for the lab devices. You can also run **Backup Configurations**, **Generate Intended Configurations** and **Perform Configuration Compliance** one after the other:
+Run Golden Config's **Execute All Golden Configuration Jobs - Multiple Device** for your devices. You can also run **Backup Configurations**, **Generate Intended Configurations** and **Perform Configuration Compliance** one after the other:
 
 - The backup reads each rule path over the device's protocol, normalizes the data with libyang and masks secrets, then stores one JSON document per device. A path the device's release does not have is left out with a warning.
 - The intended job renders the pack's template from the `security_baseline` config context.
 - Compliance validates the intended data against the device's schema and compares it with the backup. Defaults, list order and module prefixes do not cause false non-compliance.
 
-Open **Golden Config > Config Compliance** to see the results. A YANG result shows the actual and intended JSON and what is missing or extra. When the intended data is invalid, or the release does not have the path, the result says so in plain language.
+Open **Golden Config > Config Compliance** for every device, or a device's **Configuration Compliance** tab for one. A YANG result shows the actual and intended JSON and what is missing or extra. When the intended data is invalid, or the release does not have the path, the result says so in plain language.
 
 ## Step 4 – Fix the Drift
 
@@ -56,7 +81,7 @@ Changes that hold secrets are never deployed. The secrets are masked in Nautobot
 
 ## Step 5 – Add Your Own Rule
 
-To check something the pack does not cover, open **Golden Config > YANG > CLI-to-Path Finder**, choose the platform and enter the CLI line you would have used, such as `set / system ntp server 192.0.2.1`. Pick a path from the ranked results and click **Create Rule**. It opens Golden Config's compliance rule form already filled in. When you save it, the app checks the path against the platform's schemas and suggests the closest paths if it is not found.
+To check something the pack does not cover, open **Golden Config > YANG > CLI-to-Path Finder**, choose the platform and enter the CLI line you would have used, such as `set / system ntp server 192.0.2.1`. Pick a path from the ranked results and click **Create rule**. It opens Golden Config's compliance rule form already filled in. When you save it, the app checks the path against the platform's schemas and suggests the closest paths if it is not found.
 
 Then add a snippet for the rule to your Jinja repository and run discovery again, so the new path is read and verified.
 

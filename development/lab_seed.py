@@ -30,7 +30,7 @@ from django.contrib.auth import get_user_model  # noqa: E402
 from django.contrib.auth.models import Group  # noqa: E402
 from django.contrib.contenttypes.models import ContentType  # noqa: E402
 from django.db import transaction  # noqa: E402
-from django.db.models import Max  # noqa: E402
+from django.db.models import Max, ProtectedError  # noqa: E402
 from nautobot.dcim.choices import InterfaceTypeChoices  # noqa: E402
 from nautobot.dcim.models import (  # noqa: E402
     Device,
@@ -318,6 +318,12 @@ def _delete():
     SoftwareVersion.objects.filter(platform__name=PLATFORM).delete()
     Platform.objects.filter(name=PLATFORM).delete()
     DeviceType.objects.filter(model=DEVICE_TYPE, manufacturer__name=MANUFACTURER).delete()
+    # The manufacturer may predate the lab. Everything that refers to a manufacturer protects it, so it stays
+    # while anything outside the lab still uses it.
+    try:
+        Manufacturer.objects.filter(name=MANUFACTURER).delete()
+    except ProtectedError:
+        print(f"Kept manufacturer {MANUFACTURER}: other objects use it.")
     SecretsGroup.objects.filter(name=SECRETS_GROUP).delete()
     Secret.objects.filter(name__in=[name for name, _ in SECRETS.values()]).delete()
     Location.objects.filter(name=LOCATION).delete()
