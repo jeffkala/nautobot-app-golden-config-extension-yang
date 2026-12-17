@@ -13,7 +13,7 @@ CLOSEST_PATHS = 3
 
 
 def path_errors(path: str, indexes: dict[str, dict]) -> list[str]:
-    """Readable errors for one rule path checked against the path indexes of the platform's schemas."""
+    """Return readable errors for one rule path, checked against the path indexes of the platform's schemas."""
     try:
         segments = paths.parse(path)
     except paths.PathError as error:
@@ -39,30 +39,40 @@ def path_errors(path: str, indexes: dict[str, dict]) -> list[str]:
 
 
 class ComplianceRuleYangPath(CustomValidator):
-    """JSON rules on YANG platforms use custom compliance, and their paths are in the platform's schemas."""
+    """Require JSON rules on YANG platforms to use custom compliance and to name paths that exist in the platform's schemas."""
 
     model = "nautobot_golden_config.compliancerule"
 
     def clean(self):
-        """Check the rule's paths against every discovered schema of its platform; no schema means no check."""
+        """Check the rule's paths against every discovered schema of its platform; no schema means only syntax is checked."""
         rule = self.context["object"]
         if rule.platform_id is None or not is_yang_rule(rule):
             return
+        errors: dict[str, list[str]] = {}
         if not rule.custom_compliance:
-            self.validation_error(
-                {"custom_compliance": "YANG rules need custom compliance, which normalizes the data."}
-            )
-        if not rule_paths(rule):
-            self.validation_error({"match_config": "Enter the canonical path the rule checks, one per line."})
+            errors["custom_compliance"] = ["YANG rules need custom compliance, which normalizes the data."]
+        rule_path_list = rule_paths(rule)
+        if not rule_path_list:
+            errors["match_config"] = ["Enter the canonical path the rule checks, one per line."]
+        path_errors_found = []
+        parsed = []
+        for path in rule_path_list:
+            try:
+                paths.parse(path)
+            except paths.PathError as error:
+                path_errors_found.append(str(error))
+                continue
+            parsed.append(path)
         schemas = YangSchema.objects.filter(software_version__platform=rule.platform_id).select_related(
             "software_version", "device_type"
         )
         indexes = {str(yang_schema): schema_index(yang_schema) for yang_schema in schemas}
-        if not indexes:
-            return
-        errors = [error for path in rule_paths(rule) for error in path_errors(path, indexes)]
+        if indexes:
+            path_errors_found.extend(error for path in parsed for error in path_errors(path, indexes))
+        if path_errors_found:
+            errors.setdefault("match_config", []).extend(path_errors_found)
         if errors:
-            self.validation_error({"match_config": errors})
+            self.validation_error(errors)
 
 
 custom_validators = [ComplianceRuleYangPath]

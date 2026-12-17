@@ -16,6 +16,7 @@ from yang_adapters import normalize
 from yang_adapters.types import DiscoveredModule, DiscoveredModules, RawResponse, SetResult
 
 from nautobot_golden_config_extension_yang import choices, models
+from nautobot_golden_config_extension_yang.catalog import CatalogEntry
 from nautobot_golden_config_extension_yang.discovery import SchemaDiscovery
 
 LAB_DRIVER = "lab_os"
@@ -52,6 +53,11 @@ EXTRA = """module lab-extra { yang-version 1.1; namespace "urn:lab:extra"; prefi
 NTP, AAA, ACL, HOSTNAME, BANNER = (
     f"lab-sys:system/{node}" for node in ("ntp", "aaa", "acl-entry", "hostname", "login-banner")
 )
+# Catalog controls on the lab paths, for the upgrade impact report.
+CATALOG_ENTRIES = [
+    CatalogEntry(f"lab-{index}", path.rsplit("/", 1)[-1], path)
+    for index, path in enumerate((HOSTNAME, BANNER, NTP, "lab-sys:system/ntp/server/key-id"))
+]
 DEVICE_DATA = {
     "lab-sys:system": {
         "hostname": "lab0",

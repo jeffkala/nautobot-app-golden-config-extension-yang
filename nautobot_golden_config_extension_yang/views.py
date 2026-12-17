@@ -32,17 +32,18 @@ from nautobot_golden_config_extension_yang.schema_index import path_tree, schema
 
 # Paths matched by a search are listed flat; beyond this many, the search should be narrowed.
 MAX_SEARCH_RESULTS = 500
-PATH_COLUMNS = ["path", "status", "kind", "type", "detail"]
+PATH_COLUMNS = ["path", "status_label", "kind", "type", "detail"]
 MODULE_COLUMNS = ["name", "revision", "features", "deviations"]
 
 
 def path_rows(yang_schema: models.YangSchema) -> list[dict]:
-    """The schema's rule path statuses as table rows, sorted by path."""
+    """Return the schema's rule path statuses as table rows, sorted by path, with each status and its label."""
     labels = dict(choices.PathStatusChoices.CHOICES)
     return [
         {
             "path": path,
-            "status": labels.get(entry.get("status"), entry.get("status", "")),
+            "status": entry.get("status", ""),
+            "status_label": labels.get(entry.get("status"), entry.get("status", "")),
             "kind": entry.get("kind", ""),
             "type": entry.get("type", ""),
             "detail": entry.get("detail", ""),
@@ -52,7 +53,7 @@ def path_rows(yang_schema: models.YangSchema) -> list[dict]:
 
 
 def module_rows(yang_schema: models.YangSchema) -> list[dict]:
-    """The schema's in-scope modules as table rows."""
+    """Return the schema's in-scope modules as table rows."""
     return [
         {
             "name": entry["name"],
@@ -76,7 +77,6 @@ class DiscoveredObjectViewSet(  # pylint: disable=abstract-method  # no edit mix
     """Views for records that discovery writes: list, detail and delete, no create or edit."""
 
     action_buttons = ("export",)
-    lookup_field = "pk"
 
 
 class YangModuleUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-ancestors,abstract-method
@@ -87,6 +87,13 @@ class YangModuleUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
     filterset_form_class = forms.YangModuleFilterForm
     serializer_class = serializers.YangModuleSerializer
     table_class = tables.YangModuleTable
+
+    def get_queryset(self):
+        """Leave the module source out of the list; only the detail page shows it."""
+        queryset = super().get_queryset()
+        if self.action == "list":
+            return queryset.defer("source")
+        return queryset
 
     object_detail_content = ObjectDetailContent(
         panels=[
@@ -165,7 +172,7 @@ class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
     )
 
     def get_extra_context(self, request, instance=None):
-        """Rows of the module and rule path tables."""
+        """Add the rows of the module and rule path tables."""
         context = super().get_extra_context(request, instance)
         if instance is not None and self.action == "retrieve":
             context["module_rows"] = module_rows(instance)
@@ -174,18 +181,19 @@ class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
 
 
 class SoftwareVersionYangView(ObjectView):
-    """The YANG tab of a Software Version: its schemas, rule path status and path browser (SPEC 6.2)."""
+    """The YANG tab of a Software Version: its schemas, rule path status and path browser."""
 
     queryset = SoftwareVersion.objects.all()
     template_name = "nautobot_golden_config_extension_yang/softwareversion_yang.html"
 
     def get_extra_context(self, request, instance):
-        """The version's schemas, and the rule paths and the path browser of the selected one."""
+        """Add the version's schemas, and the rule paths and the path browser of the selected one."""
         context = super().get_extra_context(request, instance)
+        context["can_view_schemas"] = request.user.has_perm("nautobot_golden_config_extension_yang.view_yangschema")
         yang_schemas = list(
             models.YangSchema.objects.restrict(request.user, "view")
             .filter(software_version=instance)
-            .select_related("device_type")
+            .select_related("device_type", "discovered_from")
         )
         selected = next((s for s in yang_schemas if str(s.pk) == request.GET.get("schema")), None)
         if selected is None and yang_schemas:
@@ -233,7 +241,7 @@ class YangSchemaUpgradeImpactView(ObjectView):
     template_name = "nautobot_golden_config_extension_yang/yangschema_upgrade_impact.html"
 
     def get_extra_context(self, request, instance):
-        """The target choices and, when a target is chosen, the impact report."""
+        """Add the target choices and, when a target is chosen, the impact report."""
         context = super().get_extra_context(request, instance)
         targets = (
             models.YangSchema.objects.restrict(request.user, "view")
@@ -255,5 +263,5 @@ class YangSchemaUpgradeImpactView(ObjectView):
                 target_pk = uuid.UUID(target_pk)
             except ValueError as error:
                 raise Http404("No such YANG schema.") from error
-            context["impact"] = upgrade_impact(instance, get_object_or_404(targets, pk=target_pk))
+            context["impact"] = upgrade_impact(instance, get_object_or_404(targets, pk=target_pk), request.user)
         return context

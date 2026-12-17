@@ -2,7 +2,7 @@
 
 from nautobot.apps.testing import FilterTestCases
 
-from nautobot_golden_config_extension_yang import filters, models
+from nautobot_golden_config_extension_yang import choices, filters, models
 from nautobot_golden_config_extension_yang.tests import fixtures
 
 
@@ -27,7 +27,12 @@ class YangSchemaFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disab
 
     queryset = models.YangSchema.objects.all()
     filterset = filters.YangSchemaFilterSet
-    generic_filter_tests = (("fingerprint",), ("protocol",), ("platform", "software_version__platform__name"))
+    generic_filter_tests = (
+        ("fingerprint",),
+        ("protocol",),
+        ("platform", "software_version__platform__name"),
+        ("software_version", "software_version__id"),
+    )
 
     @classmethod
     def setUpTestData(cls):
@@ -37,3 +42,29 @@ class YangSchemaFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disab
         for value, count in (("25.", 2), ("nokia_srl_old", 1), ("no-such", 0)):
             with self.subTest(value=value):
                 self.assertEqual(self.filterset({"q": value}, self.queryset).qs.count(), count)
+
+    def test_compile_status(self):
+        failed = models.YangSchema.objects.filter(device_type__isnull=False).first()
+        failed.compile_status = choices.CompileStatusChoices.ERROR
+        failed.validated_save()
+        self.assertQuerysetEqualAndNotEmpty(
+            self.filterset({"compile_status": [choices.CompileStatusChoices.ERROR]}, self.queryset).qs,
+            self.queryset.filter(pk=failed.pk),
+        )
+
+    def test_device_type(self):
+        yang_schema = self.queryset.get(device_type__isnull=False)
+        self.assertQuerysetEqualAndNotEmpty(
+            self.filterset({"device_type": [yang_schema.device_type.pk]}, self.queryset).qs,
+            self.queryset.filter(pk=yang_schema.pk),
+        )
+
+    def test_has_device_type(self):
+        for value, expected in (
+            (True, self.queryset.filter(device_type__isnull=False)),
+            (False, self.queryset.filter(device_type__isnull=True)),
+        ):
+            with self.subTest(value=value):
+                self.assertQuerysetEqualAndNotEmpty(
+                    self.filterset({"has_device_type": value}, self.queryset).qs, expected
+                )

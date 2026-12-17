@@ -1,4 +1,4 @@
-"""Decide whether a configuration reply holds data (verification probes, SPEC 6.3)."""
+"""Decide whether a configuration reply holds data (verification probes)."""
 
 import json
 

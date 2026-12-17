@@ -1,26 +1,19 @@
-"""Test the Software Version YANG tab and the upgrade impact report with pre-flight."""
+"""Test the Software Version YANG tab and the Upgrade Impact page."""
 
-import json
 from unittest import mock
 
 from django.core.cache import cache
 from django.urls import reverse
 from nautobot.apps.testing import TestCase
 from nautobot.dcim.models import SoftwareVersion
-from nautobot_golden_config.models import GoldenConfig
 
 from nautobot_golden_config_extension_yang import compiled, models
-from nautobot_golden_config_extension_yang.catalog import CatalogEntry
 from nautobot_golden_config_extension_yang.tests import fixtures
 
 APP = "plugins:nautobot_golden_config_extension_yang"
-ENTRIES = [
-    CatalogEntry(f"lab-{index}", path.rsplit("/", 1)[-1], path)
-    for index, path in enumerate((fixtures.HOSTNAME, fixtures.BANNER, fixtures.NTP, "lab-sys:system/ntp/server/key-id"))
-]
 
 
-@mock.patch("nautobot_golden_config_extension_yang.reports.catalog_entries", return_value=ENTRIES)
+@mock.patch("nautobot_golden_config_extension_yang.reports.catalog_entries", return_value=fixtures.CATALOG_ENTRIES)
 class YangTabTest(TestCase):
     """Release 1.0 discovered from `lab0`; 2.0, which adds `login-banner`, from `lab1`."""
 
@@ -65,30 +58,32 @@ class YangTabTest(TestCase):
         self.assertIn("1 path contain", content)
         self.assertIn(fixtures.HOSTNAME, content)
 
-    def test_upgrade_impact_lists_changes_rules_and_preflight(self, _entries):
-        GoldenConfig.objects.create(
-            device=self.devices[0],
-            intended_config=json.dumps({fixtures.NTP: {"lab-sys:ntp": {"servers": []}}}),
+    def test_rule_path_status_is_a_badge(self, _entries):
+        self.assertBodyContains(
+            self.tab(), '<span class="badge bg-danger" title="The software version does not have this path">'
         )
+
+    def test_tab_says_when_the_user_may_not_view_schemas(self, _entries):
+        self.remove_permissions("nautobot_golden_config_extension_yang.view_yangschema")
+        response = self.tab()
+        self.assertBodyContains(response, "You do not have permission to view YANG schemas.")
+        self.assertNotIn("This version has no YANG schema yet.", response.content.decode())
+
+    def test_upgrade_impact_page_renders_the_report(self, _entries):
+        self.add_permissions("dcim.view_device", "nautobot_golden_config.view_compliancerule")
         url = reverse(f"{APP}:yangschema_upgrade_impact", kwargs={"pk": self.old_schema.pk})
         response = self.client.get(url, {"tab": "upgrade_impact", "target": self.new_schema.pk})
         self.assertHttpStatus(response, 200)
-        impact = response.context["impact"]
-        self.assertEqual(
-            {control.entry.path: control.status for control in impact.controls},
-            {
-                fixtures.HOSTNAME: "unchanged",
-                fixtures.BANNER: "added",
-                fixtures.NTP: "unchanged",
-                # The deviation removes key-id in both releases.
-                "lab-sys:system/ntp/server/key-id": "unsupported",
-            },
-        )
-        self.assertEqual(impact.affected_rules, [self.rules["system"]])
-        (result,) = impact.preflight
-        self.assertEqual(result.device, self.devices[0])
-        self.assertIn(f"`{fixtures.NTP}`", result.errors[0])
-        self.assertEqual(impact.failing_devices, [result])
+        self.assertBodyContains(response, '<span class="badge bg-info">Added</span>')
+        self.assertBodyContains(response, self.rules["system"].get_absolute_url())
+        self.assertBodyContains(response, "No intended data")
+
+    def test_upgrade_impact_says_when_preflight_is_capped(self, _entries):
+        self.add_permissions("dcim.view_device")
+        url = reverse(f"{APP}:yangschema_upgrade_impact", kwargs={"pk": self.new_schema.pk})
+        with mock.patch("nautobot_golden_config_extension_yang.reports.MAX_PREFLIGHT_DEVICES", 1):
+            response = self.client.get(url, {"tab": "upgrade_impact", "target": self.old_schema.pk})
+        self.assertBodyContains(response, "the first 1 of 2 devices, by name,")
 
     def test_upgrade_impact_with_malformed_target_is_not_found(self, _entries):
         url = reverse(f"{APP}:yangschema_upgrade_impact", kwargs={"pk": self.old_schema.pk})

@@ -24,6 +24,13 @@ class DiscoveredAPITestMixin:  # pylint: disable=too-few-public-methods
         self.add_permissions(f"nautobot_golden_config_extension_yang.add_{self.model._meta.model_name}")
         list_url = reverse(f"plugins-api:nautobot_golden_config_extension_yang-api:{self.model._meta.model_name}-list")
         self.assertHttpStatus(self.client.post(list_url, {}, format="json", **self.header), 405)
+        self.add_permissions(f"nautobot_golden_config_extension_yang.change_{self.model._meta.model_name}")
+        detail_url = reverse(
+            f"plugins-api:nautobot_golden_config_extension_yang-api:{self.model._meta.model_name}-detail",
+            kwargs={"pk": self.model.objects.first().pk},
+        )
+        self.assertHttpStatus(self.client.patch(detail_url, {}, format="json", **self.header), 405)
+        self.assertHttpStatus(self.client.put(detail_url, {}, format="json", **self.header), 405)
 
 
 class YangModuleAPITest(  # pylint: disable=too-many-ancestors

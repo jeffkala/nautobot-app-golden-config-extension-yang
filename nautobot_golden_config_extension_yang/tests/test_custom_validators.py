@@ -64,6 +64,15 @@ class ComplianceRuleYangPathTest(TestCase):
         self.assertIn("custom_compliance", self.errors(self.rule(fixtures.NTP, custom_compliance=False)))
         self.assertIn("match_config", self.errors(self.rule("")))
 
+    def test_every_error_is_reported_at_once(self):
+        errors = self.errors(self.rule("lab-sys:system/ntpp\nlab-sys:system/ntp[", custom_compliance=False))
+        self.assertIn("custom_compliance", errors)
+        self.assertEqual(len(errors["match_config"]), 2, errors)
+
+    def test_malformed_path_is_rejected_without_a_schema(self):
+        models.YangSchema.objects.all().delete()
+        self.assertIn("match_config", self.errors(self.rule("lab-sys:system/ntp[")))
+
     def test_platforms_without_a_schema_or_yang_are_not_checked(self):
         models.YangSchema.objects.all().delete()
         self.assertEqual(self.errors(self.rule("lab-sys:anything")), {})

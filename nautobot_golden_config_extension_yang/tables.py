@@ -1,7 +1,7 @@
 """Tables for nautobot_golden_config_extension_yang."""
 
 import django_tables2 as tables
-from nautobot.apps.tables import BaseTable, ButtonsColumn, ToggleColumn
+from nautobot.apps.tables import BaseTable, ButtonsColumn, ChoiceFieldColumn, TagColumn, ToggleColumn
 
 from nautobot_golden_config_extension_yang import models
 
@@ -27,11 +27,19 @@ class YangSchemaTable(BaseTable):
     """Table for YangSchema."""
 
     pk = ToggleColumn()
-    software_version = tables.Column(linkify=True, verbose_name="Schema")
+    # The schema is named by its software version (and device type), and links to the schema itself.
+    software_version = tables.Column(
+        linkify=lambda record: record.get_absolute_url(),
+        verbose_name="Schema",
+        order_by=("software_version__platform__name", "software_version__version", "device_type__model"),
+    )
     platform = tables.Column(accessor="software_version__platform", linkify=True)
     device_type = tables.Column(linkify=True)
     discovered_from = tables.Column(linkify=True)
+    protocol = ChoiceFieldColumn()
+    compile_status = ChoiceFieldColumn()
     modules = tables.Column(verbose_name="Modules", orderable=False)
+    tags = TagColumn(url_name="plugins:nautobot_golden_config_extension_yang:yangschema_list")
     actions = ButtonsColumn(models.YangSchema, buttons=("changelog", "delete"))
 
     class Meta(BaseTable.Meta):
@@ -49,6 +57,7 @@ class YangSchemaTable(BaseTable):
             "compile_status",
             "discovered_at",
             "discovered_from",
+            "tags",
             "actions",
         )
         default_columns = (
@@ -64,7 +73,7 @@ class YangSchemaTable(BaseTable):
         )
 
     def render_software_version(self, record):
-        """Link to the schema, named by its software version (and device type)."""
+        """Name the schema by its software version (and device type)."""
         return str(record)
 
     def render_protocols(self, value):
@@ -72,6 +81,6 @@ class YangSchemaTable(BaseTable):
         return ", ".join(value) or "—"
 
     def render_modules(self, value):
-        """How many modules the device advertises, and how many are in scope."""
+        """Count the modules the device advertises, and those in scope."""
         in_scope = sum(1 for entry in value if "sha256" in entry)
         return f"{len(value)} ({in_scope} in scope)"

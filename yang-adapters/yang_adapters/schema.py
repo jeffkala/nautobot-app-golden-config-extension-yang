@@ -41,7 +41,7 @@ def source_revision(source: str) -> str | None:
 
 
 def scope_roots(catalog: Iterable[str], modules: Iterable[DiscoveredModule]) -> set[str]:
-    """Return the modules catalog paths name, plus the modules that deviate them (SPEC 6.0 scope roots)."""
+    """Return the modules catalog paths name, plus the modules that deviate them (the scope roots)."""
     roots = {segment.module for path in catalog for segment in canonical_paths.parse(path) if segment.module}
     deviations = {module.name: module.deviations for module in modules}
     return roots | {deviation for root in roots for deviation in deviations.get(root, ())}

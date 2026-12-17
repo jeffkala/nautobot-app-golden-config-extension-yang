@@ -60,7 +60,9 @@ class DiscoverSchemasLabTest(TransactionTestCase):
 
         # Same-revision source changes between the releases are flagged (MH-7).
         logs = "\n".join(models.YangSchema.objects.values_list("compile_log", flat=True))
-        self.assertIn("openconfig-mpls@2024-06-19: same revision as a stored module, different source", logs)
+        self.assertIn(
+            "`openconfig-mpls@2024-06-19` has the same revision as a stored module but a different source.", logs
+        )
 
         # A second run finds both releases unchanged and fetches nothing.
         schemas = dict(models.YangSchema.objects.values_list("pk", "fingerprint"))

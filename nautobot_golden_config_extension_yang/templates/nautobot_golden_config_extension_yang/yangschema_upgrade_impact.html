@@ -20,7 +20,7 @@
                     <button type="submit" class="btn btn-sm btn-primary">Compare</button>
                 </form>
             {% else %}
-                <p class="text-muted mb-0">No other software version of this platform has a YANG schema yet. Run <em>Discover YANG Schemas</em> for a device on the target version.</p>
+                <p class="text-muted mb-0">No other YANG schema of this platform to compare with: no other software version, and no device type schema on this version. Run <em>Discover YANG Schemas</em> for a device on the target version, or with <em>Per device type</em> for hardware on this one.</p>
             {% endif %}
         </div>
     </div>
@@ -42,7 +42,7 @@
                                 {% elif control.status == "removed" %}<span class="badge bg-danger">Removed</span>
                                 {% elif control.status == "added" %}<span class="badge bg-info">Added</span>
                                 {% elif control.status == "unsupported" %}<span class="badge bg-secondary">Not supported</span>
-                                {% else %}<span class="badge bg-warning">Changed</span>{% endif %}
+                                {% else %}<span class="badge bg-warning text-dark">Changed</span>{% endif %}
                             </td>
                             <td>
                                 {% for change in control.changes %}
@@ -94,7 +94,7 @@
 
         <div class="card mb-3">
             <div class="card-header">
-                <strong>Pre-flight</strong>: intended data of {{ impact.preflight|length }} device{{ impact.preflight|pluralize }} on {{ impact.source.software_version }} against {{ impact.target }}
+                <strong>Pre-flight</strong>: intended data of {% if impact.preflight_capped %}the first {{ impact.preflight|length }} of {{ impact.device_count }} devices, by name,{% else %}{{ impact.preflight|length }} device{{ impact.preflight|pluralize }}{% endif %} on {{ impact.source.software_version }} against {{ impact.target }}
             </div>
             <table class="table table-hover mb-0">
                 <thead><tr><th>Device</th><th>Result</th><th>Errors</th></tr></thead>

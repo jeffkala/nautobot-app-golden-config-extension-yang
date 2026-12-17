@@ -16,6 +16,12 @@ class ProtocolChoices(ChoiceSet):
         (RESTCONF, "RESTCONF"),
     )
 
+    CSS_CLASSES = {
+        GNMI: "info",
+        NETCONF: "info",
+        RESTCONF: "info",
+    }
+
 
 class CompileStatusChoices(ChoiceSet):
     """Result of compiling a YANG schema's in-scope modules with libyang."""
@@ -31,6 +37,13 @@ class CompileStatusChoices(ChoiceSet):
         (MISSING_IMPORTS, "Missing imports"),
         (ERROR, "Error"),
     )
+
+    CSS_CLASSES = {
+        PENDING: "secondary",
+        OK: "success",
+        MISSING_IMPORTS: "warning",
+        ERROR: "danger",
+    }
 
 
 class PathStatusChoices(ChoiceSet):

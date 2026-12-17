@@ -1,4 +1,4 @@
-"""The `Adapter` protocol and the data types it exchanges (SPEC section 7)."""
+"""The `Adapter` protocol and the data types it exchanges."""
 
 from dataclasses import dataclass, field
 from typing import Literal, NewType, Protocol, runtime_checkable

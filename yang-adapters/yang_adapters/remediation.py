@@ -1,4 +1,4 @@
-"""Remediation payloads: make the configuration at a rule path match its intended document (SPEC 10, Phase 3).
+"""Remediation payloads: make the configuration at a rule path match its intended document.
 
 `changes_for` turns one path's normalized intended and actual documents into `Change`s; `gnmi_set` renders
 them as one gNMI SetRequest and `netconf_configs` as one NETCONF `<config>` per change, which the NETCONF adapter

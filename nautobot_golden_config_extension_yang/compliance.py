@@ -15,18 +15,21 @@ from nautobot_golden_config_extension_yang.compiled import using_schema
 from nautobot_golden_config_extension_yang.rules import YangSetupError, device_schema, is_yang_rule, rule_paths
 
 
-def _result(compliance: bool, ordered: bool, missing="", extra="") -> dict:
+def _result(compliance: bool, ordered: bool, missing: tuple | list = (), extra: tuple | list = ()) -> dict:
     return {
         "compliance": compliance,
         "compliance_int": int(compliance),
         "ordered": ordered,
-        "missing": missing,
-        "extra": extra,
+        "missing": list(missing),
+        "extra": list(extra),
     }
 
 
 def normalized_intended(compiled: CompiledSchema, path: str, document: dict | None) -> tuple[dict, list[str]]:
-    """The intended document for `path`, validated and normalized, and readable validation errors (then `{}`)."""
+    """Validate and normalize the intended document for `path`.
+
+    Return the document and no errors, or `{}` and readable errors when validation fails.
+    """
     errors = normalize.validate_document(compiled, document or {}, path)
     if errors:
         return {}, [f"`{path}`: {error}" for error in errors]
@@ -54,10 +57,10 @@ def _intended_documents(device, rule_path_list: list[str], documents: dict) -> t
 
 
 def get_custom_compliance(obj) -> dict:
-    """Compliance of one `ConfigCompliance`; rules that are not YANG rules use Golden Config's own functions.
+    """Return the compliance of one `ConfigCompliance`; rules that are not YANG rules use Golden Config's own functions.
 
-    The intended document of each rule path is validated against the device's YANG schema and normalized the way
-    backups are, secrets masked, then compared with Golden Config's JSON comparison. Invalid intended data, or a
+    Validate each rule path's intended document against the device's YANG schema, normalize it the way backups are
+    normalized, mask secrets, and compare it with Golden Config's JSON comparison. Invalid intended data, or a
     device without a schema, is non-compliant with the reason in `missing`.
     """
     # Deferred to call time: this function is imported while Golden Config's models module loads.

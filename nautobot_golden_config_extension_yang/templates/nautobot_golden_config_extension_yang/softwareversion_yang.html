@@ -36,6 +36,10 @@
                     {% endfor %}
                 </tbody>
             </table>
+        {% elif not can_view_schemas %}
+            <div class="card-body text-muted">
+                You do not have permission to view YANG schemas.
+            </div>
         {% else %}
             <div class="card-body text-muted">
                 This version has no YANG schema yet. Run the <em>Discover YANG Schemas</em> job for one of its devices.
@@ -55,7 +59,7 @@
                     {% for row in path_rows %}
                         <tr>
                             <td><code>{{ row.path }}</code></td>
-                            <td>{{ row.status }}</td>
+                            <td>{% include "nautobot_golden_config_extension_yang/inc/path_status.html" with status=row.status %}</td>
                             <td>{{ row.kind|placeholder }}</td>
                             <td>{{ row.type|placeholder }}</td>
                             <td>{{ row.detail|placeholder }}</td>

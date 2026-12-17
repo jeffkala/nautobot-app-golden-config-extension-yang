@@ -37,7 +37,7 @@ class YangModule(PrimaryModel):  # pylint: disable=too-many-ancestors
 
     @property
     def conflicting_revisions(self):
-        """Other modules with the same name and revision but a different source (MH-7)."""
+        """Return other modules with the same name and revision but a different source."""
         return YangModule.objects.filter(name=self.name, revision=self.revision).exclude(pk=self.pk)
 
 
@@ -92,12 +92,20 @@ class YangSchema(PrimaryModel):  # pylint: disable=too-many-ancestors
         return f"{self.software_version} ({self.device_type})" if self.device_type_id else str(self.software_version)
 
     def clean(self):
-        """Allow one schema per software version without a device type (NULLs are not unique in the database)."""
+        """Reject a second schema without a device type for the same software version, because the database does not treat NULLs as duplicates."""
         super().clean()
         if self.device_type_id is None and self.software_version_id is not None:
             duplicate = YangSchema.objects.filter(software_version=self.software_version_id, device_type__isnull=True)
             if duplicate.exclude(pk=self.pk).exists():
                 raise ValidationError({"software_version": "This software version already has a YANG schema."})
+
+    def get_protocol_class(self):
+        """Return the badge color of the protocol, for `ChoiceFieldColumn`."""
+        return ProtocolChoices.CSS_CLASSES.get(self.protocol)
+
+    def get_compile_status_class(self):
+        """Return the badge color of the compile status, for `ChoiceFieldColumn`."""
+        return CompileStatusChoices.CSS_CLASSES.get(self.compile_status)
 
     @property
     def module_keys(self) -> list[tuple[str, str, str]]:
@@ -107,7 +115,7 @@ class YangSchema(PrimaryModel):  # pylint: disable=too-many-ancestors
         ]
 
     def in_scope_modules(self):
-        """The stored sources this schema compiles."""
+        """Return the stored `YangModule` sources this schema compiles."""
         keys = self.module_keys
         if not keys:
             return YangModule.objects.none()

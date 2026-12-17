@@ -20,7 +20,7 @@ from nautobot_golden_config_extension_yang.rules import YangSetupError, device_p
 
 
 def not_supported(device: Device, yang_schema: YangSchema, path: str) -> str:
-    """The message for a rule path the device's software version does not have."""
+    """Return the message for a rule path the device's software version does not have."""
     return (
         f"`{path}` is not in the YANG schema of {yang_schema}, so {device} cannot be checked for it. If the rule "
         "is new, run Discover YANG Schemas to bring its module into scope. If the path is still missing, this "
@@ -30,7 +30,7 @@ def not_supported(device: Device, yang_schema: YangSchema, path: str) -> str:
 
 
 def check_paths(compiled, device: Device, yang_schema: YangSchema, rule_paths: list[str]) -> list[str]:
-    """Readable errors for paths the schema does not have, or that name no single node."""
+    """Return readable errors for paths the schema does not have, or that name no single node."""
     errors = []
     for path in rule_paths:
         try:

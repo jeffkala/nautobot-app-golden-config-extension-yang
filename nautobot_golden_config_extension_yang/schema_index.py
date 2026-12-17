@@ -1,4 +1,4 @@
-"""Path indexes of compiled YANG schemas, generated on demand and cached (SPEC 5: not stored in the database)."""
+"""Path indexes of compiled YANG schemas, generated on demand and cached, not stored in the database."""
 
 from django.core.cache import cache
 from yang_adapters.schema import PathInfo

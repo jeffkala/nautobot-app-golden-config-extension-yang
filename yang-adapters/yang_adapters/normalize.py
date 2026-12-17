@@ -1,4 +1,4 @@
-"""Normalize device replies and intended documents to RFC 7951 JSON with libyang (SPEC section 8).
+"""Normalize device replies and intended documents to RFC 7951 JSON with libyang.
 
 Every document goes through the same steps, so backup and intended data compare only on content:
 
@@ -245,7 +245,7 @@ def response_tree(compiled: CompiledSchema, response: RawResponse, requested: It
 
 
 # Leaf names treated as secrets by default: devices return them hashed or not at all, so only whether they are
-# set is compared (SPEC section 8).
+# set is compared.
 DEFAULT_SECRET_LEAVES = frozenset(
     {
         "admin-password",

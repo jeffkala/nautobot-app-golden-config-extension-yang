@@ -24,7 +24,7 @@ def _dump(document: dict) -> str:
 
 
 def intended_document(text: str) -> dict:
-    """Turn the rendered intended template (YAML or JSON, keyed by rule path) into the intended document.
+    """Parse the rendered intended template (YAML or JSON, keyed by rule path) into the intended document.
 
     Raises:
         ValueError: When the text is not a mapping of paths to documents.
@@ -50,7 +50,7 @@ class YangDispatcher(DispatcherMixin):
     def get_config(  # pylint: disable=too-many-arguments,too-many-positional-arguments,unused-argument
         cls, task: Task, logger, obj, backup_file: str, remove_lines: list, substitute_lines: list, *args, **kwargs
     ) -> Result:
-        """Back up the device's YANG rule paths as one JSON document; a path the device fails to return fails it.
+        """Back up the device's YANG rule paths as one JSON document. If the device fails to return a path, the backup fails.
 
         Paths the device's software version does not have are left out with a warning. Remove and replace lines do
         not apply: secrets are masked by leaf name instead.

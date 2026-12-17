@@ -1,5 +1,5 @@
 ---
-# Reviewed control catalog (SPEC 13.3), one canonical path per control and platform (SPEC 6.4).
+# Reviewed control catalog: one canonical path per control and platform.
 # Paths were proven on the SR Linux lab with `invoke lab-map-controls` (lab/mapping/results/) and confirmed
 # by review on 2026-12-16. `compare: "presence"` compares that a value is set, not the value (hashed secrets).
 # `rule_path` is the path the pack's compliance rule uses when it needs list keys the schema `path` cannot carry.

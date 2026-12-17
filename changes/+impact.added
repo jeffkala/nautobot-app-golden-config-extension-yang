@@ -1,1 +1,1 @@
-Added the Upgrade Impact tab on YANG schemas, which compares the catalog paths, deviations and module sources of two software versions and validates devices' intended data against the target version.
+Added the Upgrade Impact tab on YANG schemas, which compares the catalog paths, deviations and module sources of two schemas and validates up to 50 devices' intended data against the target, showing only the devices, rules and intended data the user may view.

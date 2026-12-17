@@ -1,4 +1,4 @@
-"""Read benchmark rules from a DISA STIG XCCDF file (SPEC 10, Phase 1.5 step 1).
+"""Read benchmark rules from a DISA STIG XCCDF file.
 
 Each rule becomes an id, title, severity, CLI audit check and CLI remediation, with a suggested
 classification a reviewer confirms: `config` (automatable), `state` (operational) or `manual` (policy).

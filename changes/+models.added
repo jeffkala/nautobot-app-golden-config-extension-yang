@@ -1,1 +1,1 @@
-Added the YANG module and YANG schema models, with read and delete REST API endpoints, list and detail views, and a YANG group under Golden Config navigation.
+Added the YANG module and YANG schema models, with read and delete REST API endpoints, filterable list and detail views, and a YANG group under Golden Config navigation.

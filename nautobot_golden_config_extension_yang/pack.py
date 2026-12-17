@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 
-from nautobot_golden_config_extension_yang.catalog import CATALOG_FILE, _controls, catalog_entries
+from nautobot_golden_config_extension_yang.catalog import CATALOG_FILE, catalog_entries, controls
 
 PACK_DIR = CATALOG_FILE.parent / "pack"
 FEATURES_FILE = "golden_config/compliance_features/yang_controls.yml"
@@ -19,7 +19,7 @@ HEADER = "# Generated from catalog/controls.yml by `python -m nautobot_golden_co
 
 
 def pack_drivers() -> list[str]:
-    """The network drivers with a snippet folder in the pack."""
+    """Return the network drivers with a snippet folder in the pack."""
     return sorted(path.name for path in (PACK_DIR / "snippets").iterdir() if path.is_dir())
 
 
@@ -48,7 +48,7 @@ def _features(drivers: list[str]) -> list[dict]:
     mapped = {entry.control for driver in drivers for entry in catalog_entries(driver)}
     return [
         {"name": control["id"], "slug": control["id"], "description": control["title"]}
-        for control in _controls()
+        for control in controls()
         if control["id"] in mapped
     ]
 
@@ -88,7 +88,7 @@ def _template(driver: str) -> str:
 
 
 def pack_files() -> dict[str, str]:
-    """Every generated file of the pack, keyed by its path in the pack folder."""
+    """Return every generated file of the pack, keyed by its path in the pack folder."""
     drivers = pack_drivers()
     files = {FEATURES_FILE: _dump(_features(drivers))}
     for driver in drivers:

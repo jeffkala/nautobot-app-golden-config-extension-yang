@@ -1,4 +1,4 @@
-# Reviewed CLI-to-path mappings for SR Linux (SPEC Phase 1.5, MH-4), copied from
+# Reviewed CLI-to-path mappings for SR Linux, copied from
 # lab/mapping/results/ after review. The CLI-to-path finder reads these; regenerate with `invoke lab-map-controls`.
 ---
 platform: "nokia_srl"

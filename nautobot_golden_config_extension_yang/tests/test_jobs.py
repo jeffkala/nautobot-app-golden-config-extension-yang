@@ -27,7 +27,7 @@ class DiscoverSchemasJobTest(TransactionTestCase):
             "nautobot_golden_config_extension_yang.jobs.SchemaDiscovery",
             side_effect=partial(SchemaDiscovery, adapter_factory=fixtures.adapter_factory()),
         )
-        patcher.start()
+        self.discovery_class = patcher.start()
         self.addCleanup(patcher.stop)
 
     def run_job(self, **kwargs):
@@ -45,5 +45,27 @@ class DiscoverSchemasJobTest(TransactionTestCase):
 
     def test_nothing_selected_fails(self):
         result = self.run_job()
+        self.assertEqual(result.status, JobResultStatusChoices.STATUS_FAILURE)
+        self.assertFalse(models.YangSchema.objects.exists())
+
+    def test_options_are_passed_to_discovery(self):
+        result = self.run_job(devices=[self.devices[0].pk], force=True, per_device_type=True)
+        self.assertEqual(result.status, JobResultStatusChoices.STATUS_SUCCESS, result.traceback)
+        _, kwargs = self.discovery_class.call_args
+        self.assertEqual((kwargs["force"], kwargs["per_device_type"]), (True, True))
+        self.assertEqual(models.YangSchema.objects.get().device_type, self.devices[0].device_type)
+
+    def test_no_reachable_device_fails(self):
+        self.devices[0].primary_ip4 = None
+        self.devices[0].validated_save()
+        result = self.run_job(devices=[self.devices[0].pk])
+        self.assertEqual(result.status, JobResultStatusChoices.STATUS_FAILURE)
+        self.assertFalse(models.YangSchema.objects.exists())
+
+    def test_discovery_failure_fails_the_job(self):
+        self.discovery_class.side_effect = partial(
+            SchemaDiscovery, adapter_factory=fixtures.adapter_factory(failing=("gnmi", "netconf", "restconf"))
+        )
+        result = self.run_job(devices=[self.devices[0].pk])
         self.assertEqual(result.status, JobResultStatusChoices.STATUS_FAILURE)
         self.assertFalse(models.YangSchema.objects.exists())

@@ -42,7 +42,9 @@ Each Software Version gets a **YANG** tab:
 - **Rule Paths**: the status of each rule path from discovery: verified, empty, error or not in schema.
 - **Paths**: a tree of the schema's paths below the rule paths, with each node's kind and leaf type; nodes that are not configuration are marked. Use the search box to list every path of the schema containing a string.
 
-The **YANG Schemas** list under **Golden Config > YANG** has the same schemas for all platforms, with their modules, compile log and rule paths.
+The **YANG Schemas** list under **Golden Config > YANG** has the same schemas for all platforms, with their modules, compile log and rule paths. Filter it by platform, software version, device type, **Has a device type** (only the per-device-type schemas, or only the general ones), protocol, compile status or the device discovery read.
+
+The tab and the list show only the schemas you have permission to view; without permission to view YANG schemas, the tab says so.
 
 ## Upgrade Impact and Pre-flight
 
@@ -51,8 +53,10 @@ Before upgrading devices, open the current version's YANG schema, choose its **U
 - **Catalog Controls**: for each control, whether its path is unchanged, changed (with the paths added, removed or changed in type below it), added, removed, or supported by neither version.
 - **Same Revision, Different Source**: modules whose revision date is the same in both versions but whose source differs. Revision dates alone would hide these changes.
 - **Newly Deviated Modules**: deviations present only in the target.
-- **Affected Compliance Rules**: rules whose path changes, with the number of devices on the source version.
-- **Pre-flight**: each device on the source version, with its intended data validated against the target schema. A device that fails lists each error in plain language, so you can fix the intended data before the upgrade.
+- **Affected Compliance Rules**: rules whose path is above or below a changed path. A rule whose paths do not parse is left out.
+- **Pre-flight**: each device on the source version, with its intended data validated against the target schema. A device that fails lists each error in plain language, so you can fix the intended data before the upgrade. Pre-flight checks at most 50 devices, the first by name; when the version has more, the heading says "the first 50 of N devices".
+
+The report includes only the devices, rules and intended configurations you have permission to view. A target can be another software version's schema, or a device type schema on the same version.
 
 ## Adding Compliance Rules
 

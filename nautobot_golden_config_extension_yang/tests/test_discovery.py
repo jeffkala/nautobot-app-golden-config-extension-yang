@@ -80,6 +80,13 @@ class SchemaDiscoveryTest(TestCase):
         self.assertIn("lab-extra", {name for name, _, _ in second.module_keys})
         self.assertEqual(second.path_status["lab-extra:extra"]["status"], STATUS.EMPTY)
 
+    def test_malformed_rule_path_is_skipped(self):
+        fixtures.lab_rule(self.platform, "broken", "lab-sys:system/ntp[")
+        outcome = fixtures.discover(self.devices[0])
+        self.assertIsNotNone(outcome.schema, outcome.errors)
+        self.assertNotIn("lab-sys:system/ntp[", outcome.schema.path_status)
+        self.assertEqual(outcome.schema.path_status[fixtures.NTP]["status"], STATUS.VERIFIED)
+
     def test_gnmi_without_netconf_compiles_without_deviations(self):
         # NETCONF stores the sources first; gNMI cannot fetch them.
         fixtures.discover(self.devices[0], failing=("gnmi", "restconf"))
@@ -113,7 +120,10 @@ class SchemaDiscoveryTest(TestCase):
         fixtures.discover(self.devices[0])
         changed = fixtures.lab_sources(fixtures.SYSTEM.replace("uint8", "uint16"))
         yang_schema = fixtures.discover(self.devices[1], changed).schema
-        self.assertIn("lab-sys@2024-01-01: same revision as a stored module, different source", yang_schema.compile_log)
+        self.assertIn(
+            "`lab-sys@2024-01-01` has the same revision as a stored module but a different source.",
+            yang_schema.compile_log,
+        )
         self.assertEqual(models.YangModule.objects.filter(name="lab-sys", revision="2024-01-01").count(), 2)
 
     def test_representative_device_per_software_version(self):

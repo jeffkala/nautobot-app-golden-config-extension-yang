@@ -1,4 +1,4 @@
-"""The reviewed control catalog (SPEC 13.3): one canonical path per control and platform."""
+"""The reviewed control catalog: one canonical path per control and platform."""
 
 from dataclasses import dataclass
 from functools import cache
@@ -26,14 +26,15 @@ class CatalogEntry:
 
 
 @cache
-def _controls() -> tuple[dict, ...]:
+def controls() -> tuple[dict, ...]:
+    """Return every control of the reviewed catalog, as written in the catalog file."""
     return tuple(yaml.safe_load(CATALOG_FILE.read_text())["controls"])
 
 
 def catalog_entries(network_driver: str) -> list[CatalogEntry]:
     """Return the catalog controls mapped to a path for the platform `network_driver`."""
     entries = []
-    for control in _controls():
+    for control in controls():
         mapping = control.get("platforms", {}).get(network_driver, {})
         if mapping.get("path"):
             entries.append(
@@ -58,7 +59,7 @@ MAPPINGS_DIR = Path(__file__).parent / "catalog" / "mappings"
 
 @dataclass(frozen=True)
 class ReviewedMapping:
-    """A control's CLI and the native and OpenConfig paths the lab showed it changes (SPEC Phase 1.5 step 3)."""
+    """A control's CLI and the native and OpenConfig paths the lab showed it changes."""
 
     control: str
     title: str

@@ -33,7 +33,7 @@ class PlanError(ValueError):
 
 
 def get_custom_remediation(obj) -> str:
-    """The plan text for one non-compliant `ConfigCompliance` of a YANG rule; other rules get none."""
+    """Return the plan text for one non-compliant `ConfigCompliance` of a YANG rule; other rules get none."""
     if not is_yang_rule(obj.rule):
         return ""
     device = obj.device
@@ -66,7 +66,7 @@ def _path_lines(compiled, path: str, intended: dict | None, actual: dict | None)
 
 
 def parse_plan(text: str) -> list[Change]:
-    """The changes in config plan text; blank and `#` lines are skipped.
+    """Parse config plan text into changes; blank and `#` lines are skipped.
 
     Raises:
         PlanError: When a line is not a change object.
@@ -90,7 +90,7 @@ def parse_plan(text: str) -> list[Change]:
 
 
 def validate_plan(compiled, changes: list[Change]) -> list[str]:
-    """Readable errors for changes outside the schema, with invalid data, or holding masked secrets."""
+    """Return readable errors for changes outside the schema, with invalid data, or holding masked secrets."""
     errors = []
     for change in changes:
         try:

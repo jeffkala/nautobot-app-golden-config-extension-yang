@@ -1,4 +1,4 @@
-"""Discover the YANG schema of a software version from one of its devices (SPEC 6.1, ADR-0044).
+"""Discover the YANG schema of a software version from one of its devices (ADR-0044).
 
 Discovery asks each protocol for its module inventory, picks the preferred protocol that answered, fetches the
 sources of the modules the scope paths need, compiles them, and reads each scope path once to record whether
@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 from django.utils.module_loading import import_string
 from nautobot.dcim.models import Device
@@ -33,7 +33,7 @@ from nautobot_golden_config_extension_yang.rules import YangSetupError, scope_pa
 
 logger = logging.getLogger(__name__)
 
-# The protocol a schema uses for backups and remediation: the first of these that answers (MH-8).
+# The protocol a schema uses for backups and remediation: the first of these that answers.
 PROTOCOL_PREFERENCE = (ProtocolChoices.GNMI, ProtocolChoices.NETCONF, ProtocolChoices.RESTCONF)
 # Verification settings per protocol, as adapter arguments; connection options can turn verification on.
 VERIFICATION_DEFAULTS = {
@@ -105,8 +105,10 @@ def open_adapter(device: Device, protocol: str, gnmi_origin: str | None = None, 
 def representative_devices(devices: Iterable[Device], per_device_type: bool = False) -> list[Device]:
     """Return the first device, by name, per software version (and device type) among devices discovery can reach."""
     chosen: dict = {}
+    # A queryset filters as a subquery; a list of devices is reduced to its primary keys.
+    selected = devices if isinstance(devices, QuerySet) else [device.pk for device in devices]
     reachable = (
-        Device.objects.filter(pk__in=[device.pk for device in devices], software_version__isnull=False)
+        Device.objects.filter(pk__in=selected, software_version__isnull=False)
         .filter(Q(primary_ip4__isnull=False) | Q(primary_ip6__isnull=False))
         .exclude(platform__network_driver="")
         .select_related("software_version", "platform", "primary_ip4", "primary_ip6")
@@ -178,7 +180,7 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
         if not inventories:
             return outcome
         protocol = next(protocol for protocol in PROTOCOL_PREFERENCE if protocol in inventories)
-        scope = scope_paths(device.platform)
+        scope = self._parseable(scope_paths(device.platform), device)
         if not scope:
             self.logger.warning(
                 "No catalog or rule paths for network driver `%s`; only the module inventory is stored.",
@@ -293,7 +295,7 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
 
     @staticmethod
     def _module_entries(inventory: DiscoveredModules, reported: DiscoveredModules) -> list[dict]:
-        """The stored inventory: each advertised module with the features and deviations the device reports."""
+        """Return the stored inventory: each advertised module with the features and deviations the device reports."""
         details = _by_name(reported.modules)
         entries = []
         for advertised in inventory.modules:
@@ -327,8 +329,20 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
         )
         return result
 
+    def _parseable(self, scope: list[str], device: Device) -> list[str]:
+        """Return the scope paths that parse; a malformed rule path is logged and left out, not a failed run."""
+        parseable = []
+        for path in scope:
+            try:
+                canonical_paths.parse(path)
+            except canonical_paths.PathError as error:
+                self.logger.warning("Skipping rule path `%s`: %s", path, error, extra={"object": device})
+                continue
+            parseable.append(path)
+        return parseable
+
     def _unchanged(self, yang_schema: YangSchema, protocol: str, modules: list[dict], scope: list[str]) -> bool:
-        """Whether the stored schema has the same inventory and every module the scope needs.
+        """Return whether the stored schema has the same inventory and every module the scope needs.
 
         A schema that lacks a module the scope now names (a new rule path) is rebuilt, so the module is fetched.
         """
@@ -374,13 +388,13 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
             module = YangModule(name=name, revision=revision, sha256=sha256, source=text)
             module.validated_save()
             if module.conflicting_revisions.exists():
-                message = f"{module}: same revision as a stored module, different source (MH-7)."
+                message = f"`{module}` has the same revision as a stored module but a different source."
                 log.append(message)
                 self.logger.warning(message, extra={"object": module})
         return module
 
     def _verify(self, yang_schema: YangSchema, adapter, scope: list[str], index: dict | None = None) -> None:
-        """Read each scope path through `adapter` and store what was there (MH-6)."""
+        """Read each scope path through `adapter` and store what was there."""
         if index is None:
             with using_schema(yang_schema) as compiled:
                 index = compiled.index()

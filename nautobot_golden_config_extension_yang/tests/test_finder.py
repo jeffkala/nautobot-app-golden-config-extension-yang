@@ -30,22 +30,31 @@ class FinderTest(TestCase):
         super().setUp()
         cache.clear()
 
+    def find(self, platform, text):
+        """Find paths as a user who may view YANG schemas."""
+        self.add_permissions("nautobot_golden_config_extension_yang.view_yangschema")
+        return find_paths(platform, text, self.user)
+
     def test_words_drop_verbs_and_values(self):
         self.assertEqual(
             words('set / system banner login-banner "Authorized access only."'), {"system", "banner", "login-banner"}
         )
 
     def test_cli_line_finds_reviewed_native_and_openconfig_paths(self):
-        matches = {match.path: match for match in find_paths(self.srl, "set / system ntp server 192.0.2.1")}
+        matches = {match.path: match for match in self.find(self.srl, "set / system ntp server 192.0.2.1")}
         self.assertEqual(matches["openconfig-system:system/ntp"].source, "reviewed")
         self.assertIn("native", {match.family for match in matches.values()})
-        self.assertEqual(find_paths(self.srl, "set /"), [])
+        self.assertEqual(self.find(self.srl, "set /"), [])
 
     def test_keywords_search_the_schema_with_discovery_status(self):
-        first = find_paths(self.platform, "ntp server")[0]
+        first = self.find(self.platform, "ntp server")[0]
         self.assertEqual((first.path, first.source, first.status), ("lab-sys:system/ntp/server", "schema", ""))
-        ntp = find_paths(self.platform, "ntp")[0]
+        ntp = self.find(self.platform, "ntp")[0]
         self.assertEqual((ntp.path, ntp.status), (fixtures.NTP, choices.PathStatusChoices.VERIFIED))
+
+    def test_schema_search_uses_only_schemas_the_user_may_view(self):
+        matches = find_paths(self.platform, "ntp server", self.user)
+        self.assertEqual([match for match in matches if match.source == "schema"], [])
 
     def test_create_rule_opens_golden_configs_form_filled_in(self):
         url = urlparse(rule_form_url(self.platform, fixtures.NTP))
@@ -65,7 +74,10 @@ class FinderTest(TestCase):
         url = reverse(FINDER_URL)
         query = {"platform": self.platform.pk, "q": "ntp server"}
         self.assertHttpStatus(self.client.get(url, query), 403)
-        self.add_permissions("nautobot_golden_config_extension_yang.view_yangschema", "dcim.view_platform")
+        self.add_permissions("nautobot_golden_config_extension_yang.view_yangschema")
+        # A platform the user may not view is not a valid choice, so nothing is searched.
+        self.assertNotIn("searched", self.client.get(url, query).context)
+        self.add_permissions("dcim.view_platform")
         response = self.client.get(url, query)
         self.assertHttpStatus(response, 200)
         self.assertBodyContains(response, "lab-sys:system/ntp/server")

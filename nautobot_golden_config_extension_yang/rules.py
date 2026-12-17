@@ -3,6 +3,9 @@
 A platform is a YANG platform when Golden Config's `custom_dispatcher` setting maps its network driver to one
 of this app's dispatchers (ADR-0043). Every JSON rule on a YANG platform is a YANG rule, and each line of its
 `match_config` is a canonical path.
+
+Golden Config's models module imports this app's custom compliance function, which imports this module, while
+those models are still loading. So the functions here import `ComplianceRule` when they run, not at module load.
 """
 
 from django.conf import settings
@@ -15,9 +18,6 @@ from nautobot_golden_config_extension_yang.catalog import catalog_paths
 from nautobot_golden_config_extension_yang.choices import ProtocolChoices
 from nautobot_golden_config_extension_yang.models import YangSchema
 
-# Golden Config's models module imports this app's custom compliance function, which imports this module, while
-# those models are still loading. So the functions here import `ComplianceRule` when they run, not at module load.
-
 APP_CONTEXT_KEY = "nautobot_golden_config_extension_yang"
 
 
@@ -26,30 +26,30 @@ class YangSetupError(LookupError):
 
 
 def is_yang_driver(network_driver: str) -> bool:
-    """Whether Golden Config's `custom_dispatcher` maps `network_driver` to a dispatcher of this app."""
+    """Return whether Golden Config's `custom_dispatcher` maps `network_driver` to a dispatcher of this app."""
     dispatchers = settings.PLUGINS_CONFIG.get("nautobot_golden_config", {}).get("custom_dispatcher") or {}
     dotted_path = dispatchers.get(network_driver)
     return bool(dotted_path) and getattr(import_string(dotted_path), "yang_dispatcher", False)
 
 
 def is_yang_platform(platform: Platform | None) -> bool:
-    """Whether the platform's rules are YANG rules."""
+    """Return whether the platform's rules are YANG rules."""
     return platform is not None and bool(platform.network_driver) and is_yang_driver(platform.network_driver)
 
 
 def is_yang_rule(rule) -> bool:
-    """Whether a Golden Config `ComplianceRule` is a YANG rule: a JSON rule on a YANG platform."""
+    """Return whether a Golden Config `ComplianceRule` is a YANG rule: a JSON rule on a YANG platform."""
     return rule.config_type == ComplianceRuleConfigTypeChoice.TYPE_JSON and is_yang_platform(rule.platform)
 
 
 def rule_paths(rule) -> list[str]:
-    """The canonical paths a rule checks: each non-empty line of its `match_config`."""
+    """Return the canonical paths a rule checks: each non-empty line of its `match_config`."""
     return [line.strip() for line in (rule.match_config or "").splitlines() if line.strip()]
 
 
 def platform_paths(platform: Platform) -> list[str]:
-    """Every path the platform's JSON rules check, sorted and without repeats."""
-    # Imported at call time to break the Golden Config import cycle described at the top of this module.
+    """Return every path the platform's JSON rules check, sorted and without repeats."""
+    # Imported at call time to break the Golden Config import cycle described in the module docstring.
     from nautobot_golden_config.models import ComplianceRule  # pylint: disable=import-outside-toplevel
 
     rules = ComplianceRule.objects.filter(platform=platform, config_type=ComplianceRuleConfigTypeChoice.TYPE_JSON)
@@ -57,12 +57,12 @@ def platform_paths(platform: Platform) -> list[str]:
 
 
 def scope_paths(platform: Platform) -> list[str]:
-    """The paths discovery brings into scope for a platform: the catalog's paths plus its rules' paths."""
+    """Return the paths discovery brings into scope for a platform: the catalog's paths plus its rules' paths."""
     return sorted(set(catalog_paths(platform.network_driver)) | set(platform_paths(platform)))
 
 
 def device_schema(device: Device) -> YangSchema:
-    """The schema of the device's software version: the one for its device type if there is one, else the general one.
+    """Return the schema of the device's software version: the one for its device type if there is one, else the general one.
 
     Raises:
         YangSetupError: When discovery has not stored a schema for the device's software version.
@@ -85,7 +85,7 @@ def device_schema(device: Device) -> YangSchema:
 
 
 def device_protocol(device: Device, schema: YangSchema) -> str:
-    """The protocol for the device: its config context override, else the one discovery chose (MH-8).
+    """Return the protocol for the device: its config context override, else the one discovery chose.
 
     Raises:
         YangSetupError: When the override names a protocol this app does not support.

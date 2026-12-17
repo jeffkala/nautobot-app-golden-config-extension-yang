@@ -1,13 +1,13 @@
-"""Find YANG paths for a CLI line or keyword (MH-4) and suggest paths for rules (SPEC Phase 4, Q5).
+"""Find YANG paths for a CLI line or keyword, and suggest paths for rules.
 
 Two sources, both usable without a device:
 
 - **Reviewed mappings** shipped with the catalog: the paths the lab showed a control's CLI changes.
 - **Schema search** over the indexes of the platform's YANG schemas: paths whose node names contain the words.
 
-Results rank by relevance, then verified before unverified, then OpenConfig before native: the Q5 policy of
-preferring verified OpenConfig and falling back to native, applied only between equally relevant paths so a better
-native match is never hidden.
+Results rank by relevance, then verified before unverified, then OpenConfig before native. Prefer verified
+OpenConfig paths over native ones, but only between equally relevant matches, so a better native match is never
+hidden.
 """
 
 import re
@@ -50,21 +50,24 @@ class PathMatch:  # pylint: disable=too-many-instance-attributes
 
 
 def words(text: str) -> set[str]:
-    """The node-name words of a CLI line or keyword list: lowercase, values and quoted strings dropped."""
+    """Return the node-name words of a CLI line or keyword list: lowercase, values and quoted strings dropped."""
     return {word for word in WORD.findall(QUOTED.sub(" ", text.lower())) if word not in STOP_WORDS}
 
 
 def family(path: str) -> str:
-    """`openconfig` for paths in OpenConfig modules, else `native`."""
+    """Return `openconfig` for paths in OpenConfig modules, else `native`."""
     return "openconfig" if path.startswith("openconfig-") else "native"
 
 
-def platform_schemas(platform: Platform) -> list[YangSchema]:
-    """The YANG schemas of the platform's software versions, newest discovery first."""
-    return list(YangSchema.objects.filter(software_version__platform=platform).order_by("-discovered_at"))
+def platform_schemas(platform: Platform, user) -> list[YangSchema]:
+    """Return the YANG schemas `user` may view of the platform's software versions, newest discovery first."""
+    return list(
+        YangSchema.objects.restrict(user, "view").filter(software_version__platform=platform).order_by("-discovered_at")
+    )
 
 
-def _keyless(path: str) -> str:
+def keyless(path: str) -> str:
+    """Return `path` without list keys, or `path` itself when it does not parse."""
     try:
         return paths.keyless(path)
     except paths.PathError:
@@ -77,7 +80,7 @@ def _statuses(schemas: list[YangSchema]) -> dict[str, str]:
     statuses: dict[str, str] = {}
     for yang_schema in schemas:
         for path, entry in yang_schema.path_status.items():
-            key, status = _keyless(path), entry.get("status", "")
+            key, status = keyless(path), entry.get("status", "")
             if key not in statuses or rank.get(status, 9) < rank.get(statuses[key], 9):
                 statuses[key] = status
     return statuses
@@ -103,7 +106,7 @@ def _reviewed_matches(platform: Platform, wanted: set[str], statuses: dict[str, 
                     family=family(path),
                     source="reviewed",
                     score=round(score + REVIEWED_BONUS, 3),
-                    status=statuses.get(_keyless(path), ""),
+                    status=statuses.get(keyless(path), ""),
                     control=mapping.control,
                     cli=line,
                 )
@@ -137,12 +140,12 @@ def _schema_matches(schemas, wanted: set[str], statuses: dict[str, str], config_
     return matches
 
 
-def find_paths(platform: Platform, text: str, *, config_only: bool = True) -> list[PathMatch]:
-    """Return ranked candidate paths on `platform` for a CLI line or keywords."""
+def find_paths(platform: Platform, text: str, user, *, config_only: bool = True) -> list[PathMatch]:
+    """Return ranked candidate paths on `platform` for a CLI line or keywords, from the schemas `user` may view."""
     wanted = words(text)
     if not wanted:
         return []
-    schemas = platform_schemas(platform)
+    schemas = platform_schemas(platform, user)
     statuses = _statuses(schemas)
     matches = _reviewed_matches(platform, wanted, statuses)
     matches.update(_schema_matches(schemas, wanted, statuses, config_only, known=matches))

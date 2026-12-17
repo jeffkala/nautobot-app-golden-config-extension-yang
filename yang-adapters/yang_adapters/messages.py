@@ -1,4 +1,4 @@
-"""Turn libyang data errors into messages a network engineer can act on (SPEC section 6.6).
+"""Turn libyang data errors into messages a network engineer can act on.
 
 `leaf address under /system/ntp/server[address=10.0.0.999]: expected ip-address, got "10.0.0.999"` instead of
 libyang's union, pattern and data path detail.
