@@ -1,0 +1,1 @@
+Added the "Remediate YANG Drift" job, which shows the gNMI or NETCONF payloads that fix non-compliant YANG rules in a dry run and pushes them, after approval, as one gNMI Set or one NETCONF confirmed commit.

@@ -71,10 +71,8 @@ class TestGnmiAdapter(unittest.TestCase):
             ["openconfig"] * len(fixture["notification"]) + [""] * len(fixture["notification"]),
         )
 
-    def test_no_schema_source_and_no_set(self):
+    def test_no_schema_source(self):
         self.assertIsNone(self.adapter.fetch_schema("openconfig-system", None))
-        with self.assertRaises(NotImplementedError):
-            self.adapter.set_config([], dry_run=True)
 
 
 class TestNetconfAdapter(unittest.TestCase):
@@ -116,7 +114,3 @@ class TestNetconfAdapter(unittest.TestCase):
         session.get_schema.assert_called_once_with("srl_nokia-ntp", version="2024-01-01")
         session.get_schema.side_effect = RPCError(mock.MagicMock())
         self.assertIsNone(self.adapter.fetch_schema("missing", None))
-
-    def test_no_set(self):
-        with self.assertRaises(NotImplementedError):
-            self.adapter.set_config([], dry_run=False)

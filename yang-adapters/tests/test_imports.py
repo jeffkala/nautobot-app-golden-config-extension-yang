@@ -1,8 +1,12 @@
+import pkgutil
 import subprocess
 import sys
 import unittest
 
-MODULES = ("yang_adapters.discovery", "yang_adapters.schema", "yang_adapters.paths", "yang_adapters.adapters")
+import yang_adapters
+
+# Every module, so a new import cycle shows up whichever module a caller happens to import first.
+MODULES = sorted(module.name for module in pkgutil.walk_packages(yang_adapters.__path__, "yang_adapters."))
 
 
 class TestImportOrder(unittest.TestCase):

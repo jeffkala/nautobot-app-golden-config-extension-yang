@@ -431,3 +431,94 @@ In-scope modules are those named in catalog paths, plus their deviation modules 
 - Compiled SchemaSets are cached per process by SchemaSet and fingerprint, with a lock per entry because a libyang context is not thread-safe and Nornir runs devices in threads.
 
 **Consequences:** A deployment sets two GC settings (`custom_dispatcher` for `nokia_srl` and `get_custom_compliance`); the getting-started guide shows both. Every `yang` rule needs `custom_compliance` on so normalization applies; rules created through this app's authoring flow get it automatically.
+
+## ADR-0032: Rule paths extend the discovery scope; paths outside the schema fail
+**Status:** Accepted
+
+**Context:** SPEC 6.0 scopes source fetching and compilation to the control catalog and lets users pull a module into scope. libyang's non-strict parse drops data of modules a context does not have, so a backup of a rule path outside the compiled scope read as `{}`. On the lab that made a configured native NTP container (`srl_nokia-ntp`, not a catalog module) look empty: a false "compliant" whenever intent was also empty.
+
+**Decision:**
+
+- The discovery scope is the catalog's paths plus the paths of the platform's `yang` rules (`rules.scope_paths`). Creating a rule on any path is how a module is pulled into scope; no separate setting.
+- Discovery does not reuse a version's bound SchemaSet when it lacks an advertised module the scope now names, even if the inventory is unchanged. The next discovery fetches and compiles it, and tracks the rule path for verification.
+- Backups, compliance and intended validation check that the rule path is in the compiled schema (`normalize.require_in_schema`) and fail the path with a message naming the fix, instead of reading it as empty.
+
+**Consequences:** A new rule on an out-of-scope path fails its first backup with "not in the schema set ... run Discover YANG Schemas again" until discovery runs; after that it works. SchemaSets of a platform with extra rules have a larger scope, so their fingerprints differ from a catalog-only SchemaSet of the same release.
+
+## ADR-0033: Lab Golden Config setup, SR Linux snippet pack, and CLI rules on SR Linux
+**Status:** Accepted
+
+**Context:** MH-1 asks for `invoke lab-up` to give a working demo and a getting-started guide that reaches compliance results without code. Golden Config needs backup, intended and Jinja repositories, and Nautobot clones Git repositories over HTTP(S) only; Golden Config also pushes to two of them. MH-3 needs CLI rules on the same SR Linux device, and netutils has no SR Linux config parser, so Golden Config's CLI compliance cannot section SR Linux configuration.
+
+**Decision:**
+
+- The opt-in lab compose add-on runs a `git` service (`development/lab_git_server.py`): `git http-backend` behind a small threaded WSGI server, unauthenticated, on the compose network only. It seeds `jinja.git` from the app's snippet pack and `lab/golden-config/jinja/` on every start. It is development tooling and is not part of the app.
+- `lab_seed.py` creates the three Git repositories, a SoT aggregation query, a Golden Config setting scoped to the lab devices, the security baseline config context (`lab/golden-config/config_context.yml`) and two CLI rules. YANG rules come from the "Import YANG Control Pack" job, so the getting-started guide exercises the no-code path.
+- The app ships a snippet pack per network driver under `catalog/snippets/<driver>/`, laid out as Golden Config's Jinja repository expects for `yang` rules, rendering each control from a vendor-neutral `security_baseline` config context. Secrets render as `<masked>`: compliance compares them as set or not set.
+- The lab's intended data is a hardened baseline the integration tests apply with `lab/golden-config/baseline.cli`; the lab's startup configs stay unhardened so `lab-map-controls` still sees each control's change, and a fresh lab shows drift to remediate or accept.
+- SR Linux CLI backups use `info flat` (config context `config_command`, read by nornir-nautobot's Netmiko dispatcher), and Nautobot's `NETWORK_DRIVERS` setting maps `nokia_srl` to netutils' generic `linux` parser, which sections one-line-per-leaf configuration correctly. A netutils SR Linux parser is an upstream candidate (ADR-0008); the getting-started guide documents the setting.
+
+**Consequences:** `invoke lab-up` gives a complete Golden Config setup. Users outside the lab copy the snippet pack into their own Jinja repository and add the `NETWORK_DRIVERS` entry if they want CLI rules on SR Linux.
+
+## ADR-0034: Control packs, coverage, CLI-to-path finder and path suggestions
+**Status:** Accepted
+
+**Context:** Phase 1.5 needs pack import, a coverage report and a CLI-to-path finder (MH-4). Phase 4 adds path suggestions (Q5: prefer verified OpenConfig, fall back to native). SPEC 6.4 asks for one source path per feature per platform.
+
+**Decision:**
+
+- The reviewed catalog (`catalog/controls.yml`) is the pack. "Import YANG Control Pack" creates a ComplianceFeature per control (slug = control id), a `yang` ComplianceRule and a YangRuleExtension. It never replaces a rule of another config type, and replaces another path only with `overwrite`. A control whose rule needs list keys the schema path cannot carry has a `rule_path` (the JSON-RPC control targets `network-instance[name=mgmt]`).
+- SPEC 6.4's one-path-per-feature-per-platform is Golden Config's own `(feature, platform)` uniqueness on ComplianceRule; nothing is added.
+- The reviewed lab mappings ship in `catalog/mappings/<driver>.yml`. The finder ranks those first, then schema search over the platform's SchemaSets, so it works without a device for mapped lines. Results order by relevance, then verified, then OpenConfig: Q5's preference applies between equally relevant paths and never hides a better native match.
+- Rule authoring ("Create YANG Rule") takes a path from the platform's schema, with suggestions from the finder, and refuses unverified paths unless the user ticks "Allow an unverified path" (MH-6).
+
+**Consequences:** Pack, coverage and finder work for any network driver the catalog maps; v1 ships SR Linux only (ADR-0013).
+
+## ADR-0035: Drift acceptance on any Golden Config compliance result
+**Status:** Accepted
+
+**Context:** SH-1 asks to accept a non-compliant result as a documented exception recording who, why and expiry, reported apart from unaccepted drift. Golden Config keeps one ConfigCompliance per device and rule and updates it in place on every run.
+
+**Decision:** `DriftAcceptance` references a ConfigCompliance, with a reason and expiry, records the user who accepted it from the request (not an editable field, so it cannot name someone else), and records the missing and extra configuration it accepted. Its status is computed: active, expired, drift changed (the result's differences are no longer what was accepted) or resolved (now compliant). Only an active acceptance counts the result as accepted. It works for every rule type, not only `yang`. An "Accept Drift" button on Golden Config's compliance result page opens the form; the Drift Report splits results into compliant, accepted and unaccepted.
+
+**Consequences:** Drift acceptance is generic and is a candidate to move upstream into Golden Config (ADR-0008); until then it lives here. Status is computed per row, so the report evaluates acceptances in Python rather than filtering in the database.
+
+## ADR-0036: STIG XCCDF import produces a draft catalog
+**Status:** Accepted
+
+**Context:** SPEC 10 Phase 1.5 step 1 imports benchmark rules (DISA STIG XCCDF parsed directly) as id, title, severity, CLI audit check and CLI remediation, and step 2 classifies them as config, state or manual. Mapping to YANG paths is proven on the lab and reviewed by a person (steps 3 and 4), so imported rules cannot become compliance rules directly.
+
+**Decision:** `yang_adapters.benchmark.parse_xccdf` reads XCCDF 1.1 and 1.2 with the hardened XML parser (ADR-0029) and suggests a classification from the check wording. The "Import Benchmark (STIG XCCDF)" job attaches `draft_controls.yml`, in the lab mapping catalog's format: configuration rules under `controls` with the STIG fix text and an empty `cli` for the reviewer to fill, operational-state and manual rules under `not_automatable`. Nothing is created in Nautobot; reviewed controls reach the shipped catalog through `invoke lab-map-controls` and review, as the SR Linux catalog did.
+
+**Consequences:** The classification is a suggestion; the reviewer moves rules between sections. CIS content is not parsed (SPEC 3: users bring their own licensed content in the same draft format).
+
+## ADR-0037: YANG remediation lives in this app, gated by Nautobot approval workflows
+**Status:** Accepted
+
+**Context:** Phase 3 pushes intended data: dry-run payloads in the UI, confirmed-commit (NETCONF) or one Set (gNMI), a failed push leaving the device unchanged, and only behind a Nautobot job with approval required. Golden Config's remediation and config plans are CLI text, and Golden Config #1185 refuses `config_remediation` on `yang` rules. Nautobot 3 replaced the job `approval_required` flag with approval workflows: a run creates a Scheduled Job, and an approval workflow definition for Scheduled Jobs whose constraints match the job holds it until approved. Dry runs of a job run immediately without a Scheduled Job.
+
+**Decision:**
+
+- The "Remediate YANG Drift" job plans, per device, the changes for each non-compliant YANG result from its normalized intended and actual documents: a container or leaf is replaced whole at the rule path, a list path without keys gets one replace per changed entry and one delete per extra entry, and an empty intended document deletes the node. Rules with ignored paths, invalid intended data or masked secrets (`<masked>` cannot be pushed) are not remediated, with the reason logged.
+- Changes are grouped per protocol and gNMI origin. gNMI applies a group as one SetRequest, which servers apply atomically. NETCONF locks and clears the candidate, edits each change in (`replace`, or `remove` for deletes), validates, commits with a confirm timeout, reads the changed roots back over the session and only then confirms; any error cancels the pending commit and discards the candidate.
+- A dry run (the default) shows every payload in the job log and as a file, with a digest of all payloads. A push requires both an approved run (the job checks that its Scheduled Job has an approved approval workflow, so removing the workflow definition does not remove the gate) and the dry run's digest, so the push applies exactly the payloads that were reviewed and approved.
+
+**Consequences:** A device whose rules span protocols or gNMI origins gets one transaction per group; a failure stops the device's later groups, and earlier groups stay applied. YANG remediation is an upstream candidate for Golden Config's config plans once they support `yang` rules (ADR-0008).
+
+## ADR-0038: RESTCONF adapter on the standard library, with YANG Patch
+**Status:** Accepted
+
+**Context:** Phase 4 adds a RESTCONF adapter. SR Linux has no RESTCONF server, so it is tested with mocked responses (ADR-0013). Adding an HTTP client dependency to `yang-adapters` changes the app's lock file. RESTCONF has no candidate datastore, so several PUT or DELETE requests would not be atomic.
+
+**Decision:**
+
+- `RestconfAdapter` uses `urllib` from the standard library over HTTPS with basic authentication, with TLS verification on by default.
+- `discover` reads the RFC 8525 YANG library at `/data/ietf-yang-library:yang-library` and reuses the NETCONF parser. Module sources come from public catalogs, as for gNMI.
+- `get_config` reads each path with `content=config` and assembles one RFC 7951 tree; a 404 means no data at that path.
+- `set_config` sends one RFC 8072 YANG Patch (`replace` and `remove` edits) to `/data`, which the server applies completely or not at all.
+- Discovery tries RESTCONF after NETCONF and gNMI; a device without RESTCONF records a failed RESTCONF attempt, and the platform default protocol prefers gNMI, then NETCONF, then RESTCONF (MH-8).
+- The adapter data types moved from `yang_adapters.adapters.base` to `yang_adapters.types`. Modules such as `paths` and `normalize` need only the types; importing them from the `adapters` package loaded every transport, and with remediation imported by the transports that formed an import cycle. `yang_adapters.adapters` still re-exports the types.
+
+Path suggestions (Q5) are the CLI-to-Path Finder's ranking (ADR-0034): relevance first, then verified, then OpenConfig.
+
+**Consequences:** RESTCONF works without new dependencies. Its first live test will be on a platform outside v1's SR Linux scope.

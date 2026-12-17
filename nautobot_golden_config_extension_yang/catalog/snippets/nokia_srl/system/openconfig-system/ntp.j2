@@ -1,0 +1,23 @@
+{#- Control `ntp-servers`: the whole OpenConfig NTP container, for a rule on `openconfig-system:system/ntp`. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
+{%- set baseline = config_context.security_baseline | default({}) %}
+{%- set ntp = baseline.ntp | default({}) %}
+{%- if ntp %}
+openconfig-system:ntp:
+  config: {enabled: {{ ntp.enabled | default(true) | tojson }}}
+{%- if ntp.keys | default([]) %}
+  ntp-keys:
+    ntp-key:
+{%- for key in ntp["keys"] %}
+      - key-id: {{ key.id }}
+        config: {key-id: {{ key.id }}, key-type: "{{ key.type }}", key-value: "<masked>"}
+{%- endfor %}
+{%- endif %}
+{%- if ntp.servers | default([]) %}
+  servers:
+    server:
+{%- for server in ntp.servers %}
+      - address: "{{ server.address }}"
+        config: {address: "{{ server.address }}"{% if server.key_id is defined %}, key-id: {{ server.key_id }}{% endif %}}
+{%- endfor %}
+{%- endif %}
+{%- endif %}

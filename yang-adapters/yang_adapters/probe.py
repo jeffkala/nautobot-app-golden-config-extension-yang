@@ -3,7 +3,7 @@
 import json
 
 from yang_adapters import xmlsafe
-from yang_adapters.adapters.base import RawResponse
+from yang_adapters.types import RawResponse
 
 
 def has_data(response: RawResponse) -> bool:

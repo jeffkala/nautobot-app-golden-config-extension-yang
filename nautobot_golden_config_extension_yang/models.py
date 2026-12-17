@@ -15,6 +15,7 @@ from yang_adapters.paths import PathError
 from nautobot_golden_config_extension_yang.choices import (
     AdoptionStatusChoices,
     CompileStatusChoices,
+    DriftAcceptanceStatusChoices,
     ModuleOriginChoices,
     NodeKindChoices,
     ProtocolChoices,
@@ -361,3 +362,75 @@ class YangPlatformSetting(PrimaryModel):  # pylint: disable=too-many-ancestors
     def __str__(self):
         """Return platform and protocol."""
         return f"{self.platform}: {self.get_default_protocol_display()}"
+
+
+@extras_features("custom_links", "custom_validators", "export_templates", "graphql", "webhooks")
+class DriftAcceptance(PrimaryModel):  # pylint: disable=too-many-ancestors
+    """A non-compliant Golden Config result accepted as a documented exception (SH-1).
+
+    It covers the drift as it was when accepted: if the missing or extra configuration changes, or the
+    acceptance expires, the result counts as unaccepted drift again.
+    """
+
+    # Golden Config keeps one ConfigCompliance per device and rule and updates it on every run.
+    config_compliance = models.ForeignKey(
+        to="nautobot_golden_config.ConfigCompliance", on_delete=models.CASCADE, related_name="drift_acceptances"
+    )
+    # Set from the request that creates the acceptance; kept when the user is removed.
+    accepted_by = models.ForeignKey(
+        to=settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="yang_drift_acceptances",
+    )
+    reason = models.TextField(help_text="Why the drift is accepted, for example a change ticket or risk decision.")
+    expires = models.DateField(help_text="The day after which the drift counts as unaccepted again.")
+    accepted_missing = models.JSONField(default=list, blank=True, editable=False)
+    accepted_extra = models.JSONField(default=list, blank=True, editable=False)
+
+    is_dynamic_group_associable_model = False
+
+    class Meta:
+        """Meta class."""
+
+        ordering = ["-expires"]
+
+    def __str__(self):
+        """Return the compliance result and the expiry."""
+        return f"{self.config_compliance} (until {self.expires})"
+
+    def clean(self):
+        """Only non-compliant results can be accepted, and only until a future day."""
+        super().clean()
+        errors = {}
+        if self.config_compliance_id and self.config_compliance.compliance and self._state.adding:
+            errors["config_compliance"] = "This result is compliant; there is no drift to accept."
+        if self.expires and self._state.adding and self.expires <= timezone.localdate():
+            errors["expires"] = "Choose a day after today."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        """Record the drift being accepted when the acceptance is created."""
+        if self._state.adding:
+            self.accepted_missing = self.config_compliance.missing
+            self.accepted_extra = self.config_compliance.extra
+        super().save(*args, **kwargs)
+
+    @property
+    def status(self) -> str:
+        """`DriftAcceptanceStatusChoices` value: whether this still covers the current result."""
+        compliance = self.config_compliance
+        if compliance.compliance:
+            return DriftAcceptanceStatusChoices.RESOLVED
+        if self.expires < timezone.localdate():
+            return DriftAcceptanceStatusChoices.EXPIRED
+        if compliance.missing != self.accepted_missing or compliance.extra != self.accepted_extra:
+            return DriftAcceptanceStatusChoices.CHANGED
+        return DriftAcceptanceStatusChoices.ACTIVE
+
+    def get_status_display(self) -> str:
+        """Human label of `status`."""
+        return DriftAcceptanceStatusChoices.as_dict()[self.status]

@@ -1,0 +1,19 @@
+{#- Control `tacacs-servers`: TACACS+ servers; SR Linux always has the `local` group. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
+{%- set baseline = config_context.security_baseline | default({}) %}
+{%- set servers = (baseline.aaa | default({})).tacacs_servers | default([]) %}
+openconfig-system:server-groups:
+  server-group:
+    - name: local
+      config: {name: local}
+{%- if servers %}
+    - name: tacacs
+      config: {name: tacacs, type: "openconfig-aaa:TACACS"}
+      servers:
+        server:
+{%- for server in servers %}
+          - address: "{{ server.address }}"
+            config: {address: "{{ server.address }}"}
+            {#- Secrets are compared as set or not set, so the value here is never compared. #}
+            tacacs: {config: {secret-key: "<masked>"}}
+{%- endfor %}
+{%- endif %}

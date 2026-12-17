@@ -92,3 +92,19 @@ class YangPlatformSettingSerializer(NautobotModelSerializer, TaggedModelSerializ
 
         model = models.YangPlatformSetting
         fields = "__all__"
+
+
+class DriftAcceptanceSerializer(NautobotModelSerializer, TaggedModelSerializerMixin):  # pylint: disable=too-many-ancestors
+    """DriftAcceptance serializer; `status` says whether it still covers the current result."""
+
+    status = serializers.CharField(read_only=True)
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DriftAcceptance
+        fields = "__all__"
+
+    def create(self, validated_data):
+        """Record the requesting user as the one who accepted the drift."""
+        return super().create({**validated_data, "accepted_by": self.context["request"].user})

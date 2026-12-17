@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A trimmed XCCDF 1.1 benchmark in the DISA STIG layout, written for tests; rule text is paraphrased. -->
+<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.1" xmlns:dc="http://purl.org/dc/elements/1.1/" id="Test_Network_Device_STIG" xml:lang="en">
+  <status date="2026-01-01">accepted</status>
+  <title>Test Network Device Security Technical Implementation Guide</title>
+  <version>1</version>
+  <Group id="V-200001">
+    <title>SRG-APP-000065-NDM-000214</title>
+    <Rule id="SV-200001r1_rule" severity="medium" weight="10.0">
+      <version>TEST-ND-000010</version>
+      <title>The network device must enforce the limit of three consecutive invalid logon attempts.</title>
+      <description>&lt;VulnDiscussion&gt;Limiting failed logon attempts slows password guessing.&lt;/VulnDiscussion&gt;</description>
+      <fixtext fixref="F-200001r1_fix">Configure the device to lock an account after three failed attempts:
+
+set / system aaa authentication password lockout-policy attempts 3</fixtext>
+      <check system="C-200001r1_chk">
+        <check-content-ref href="Test_Network_Device_STIG.xml" name="M"/>
+        <check-content>Review the device configuration to verify the lockout policy is configured.
+
+info / system aaa authentication password lockout-policy
+
+If attempts is not set to 3 or fewer, this is a finding.</check-content>
+      </check>
+    </Rule>
+  </Group>
+  <Group id="V-200002">
+    <title>SRG-APP-000516-NDM-000336</title>
+    <Rule id="SV-200002r1_rule" severity="high" weight="10.0">
+      <version>TEST-ND-000020</version>
+      <title>The network device must be running an operating system release that is currently supported by the vendor.</title>
+      <fixtext fixref="F-200002r1_fix">Upgrade to a supported release.</fixtext>
+      <check system="C-200002r1_chk">
+        <check-content>Verify the release with the following command:
+
+show version
+
+If the release is not supported by the vendor, this is a finding.</check-content>
+      </check>
+    </Rule>
+  </Group>
+  <Group id="V-200003">
+    <title>SRG-APP-000516-NDM-000317</title>
+    <Rule id="SV-200003r1_rule" severity="low" weight="10.0">
+      <version>TEST-ND-000030</version>
+      <title>The network device must be covered by a documented backup plan.</title>
+      <fixtext fixref="F-200003r1_fix">Document the backup plan in the site security plan.</fixtext>
+      <check system="C-200003r1_chk">
+        <check-content>Interview the ISSO and review the site documentation to verify a backup plan exists.
+
+If there is no documented plan, this is a finding.</check-content>
+      </check>
+    </Rule>
+  </Group>
+</Benchmark>

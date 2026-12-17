@@ -93,3 +93,19 @@ class TrackedPathStatusChoices(ChoiceSet):
         (EMPTY, "Empty"),
         (ERROR, "Error"),
     )
+
+
+class DriftAcceptanceStatusChoices(ChoiceSet):
+    """Whether a drift acceptance still covers its compliance result (computed, not stored)."""
+
+    ACTIVE = "active"
+    EXPIRED = "expired"
+    CHANGED = "changed"
+    RESOLVED = "resolved"
+
+    CHOICES = (
+        (ACTIVE, "Active"),
+        (EXPIRED, "Expired"),
+        (CHANGED, "Drift changed"),
+        (RESOLVED, "Resolved"),
+    )

@@ -1,7 +1,7 @@
 import unittest
 
 from yang_adapters import schema
-from yang_adapters.adapters.base import DiscoveredModule
+from yang_adapters.types import DiscoveredModule
 
 BASE = """
 module lab-sys {

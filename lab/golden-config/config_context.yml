@@ -1,0 +1,67 @@
+---
+# Intended data for the YANG lab (`invoke lab-up` loads it as the "YANG Lab Security Baseline" config context).
+# `security_baseline` is the hardened baseline the SR Linux snippet pack renders; the lab integration tests apply
+# the same settings with `lab/golden-config/baseline.cli`, so a hardened node is compliant on every control.
+# A freshly deployed node is not hardened, so the demo starts with drift to remediate or accept.
+# `config_command` makes Golden Config's CLI backup flat (`set / ...` lines) for the lab's CLI rules.
+config_command: "info flat"
+security_baseline:
+  ssh_server:
+    enabled: true
+    timeout: 600
+  aaa:
+    authentication_methods: ["tacacs", "local"]
+    lockout_attempts: 3
+    idle_timeout: 600
+    tacacs_servers:
+      - address: "192.0.2.10"
+    users: ["gcyang-audit"]
+  login_banner: "Authorized access only."
+  ntp:
+    enabled: true
+    servers:
+      - {address: "192.0.2.1", key_id: 1}
+    keys:
+      - {id: 1, type: "NTP_AUTH_SHA256"}
+  syslog_servers:
+    - host: "192.0.2.20"
+      port: 514
+      network_instance: "mgmt"
+      facility: "LOCAL6"
+      severity: "INFORMATIONAL"
+  logging_buffers:
+    # SR Linux's factory buffers, plus `security`.
+    - name: "messages"
+      rotate: 3
+      size: "10000000"
+      facilities:
+        - {name: "local6", match_above: "informational"}
+    - name: "security"
+      facilities:
+        - {name: "auth", match_above: "informational"}
+    - name: "system"
+      facilities:
+        - {name: "local7", match_above: "warning"}
+        - {name: "local5", match_above: "warning"}
+        - {name: "local4", match_above: "warning"}
+        - {name: "local3", match_above: "warning"}
+        - {name: "local2", match_above: "warning"}
+        - {name: "local1", match_above: "warning"}
+        - {name: "local0", match_above: "warning"}
+        - {name: "uucp", match_above: "warning"}
+        - {name: "user", match_above: "warning"}
+        - {name: "syslog", match_above: "warning"}
+        - {name: "news", match_above: "warning"}
+        - {name: "mail", match_above: "warning"}
+        - {name: "lpr", match_above: "warning"}
+        - {name: "kern", match_above: "warning"}
+        - {name: "ftp", match_above: "warning"}
+        - {name: "daemon", match_above: "warning"}
+        - {name: "cron", match_above: "warning"}
+        - {name: "auth", match_above: "warning"}
+  snmp_v3_groups:
+    - name: "gcyang-v3"
+      security_level: "auth-priv"
+      users:
+        - {name: "gcyang-snmp", user: "gcyang-snmp", auth_protocol: "hmac-sha2-256", privacy_protocol: "cfb128-aes-128"}
+  json_rpc_http: "disable"

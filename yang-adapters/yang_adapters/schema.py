@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 import libyang
 
 from yang_adapters import paths as canonical_paths
-from yang_adapters.adapters.base import DiscoveredModule
+from yang_adapters.types import DiscoveredModule
 
 DATA_NODES = (libyang.SNode.CONTAINER, libyang.SNode.LIST, libyang.SNode.LEAF, libyang.SNode.LEAFLIST)
 _DEPENDENCY = re.compile(r"(?<![\w.-])(?:import|include)\s+([\w.-]+)\s*[{;]")

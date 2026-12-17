@@ -11,6 +11,7 @@ from yang_adapters import normalize
 
 from nautobot_golden_config_extension_yang.compiled import using_schema
 from nautobot_golden_config_extension_yang.rules import (
+    YangRule,
     YangSetupError,
     bound_schema_set,
     default_protocol,
@@ -26,6 +27,16 @@ def _result(compliance: bool, ordered: bool, missing="", extra="") -> dict:
         "missing": missing,
         "extra": extra,
     }
+
+
+def normalized_intended(compiled, settings: YangRule, intended: dict | None) -> tuple[str, dict, list[str]]:
+    """The rule's canonical path, its normalized intended document, and validation errors (then `{}`)."""
+    canonical = settings.canonical_path or normalize.restconf_to_canonical(compiled, settings.path)
+    errors = normalize.validate_document(compiled, intended or {}, canonical)
+    if errors:
+        return canonical, {}, errors
+    document = normalize.normalize_document(compiled, intended or {}, canonical, strip_defaults=settings.strip_defaults)
+    return canonical, document, []
 
 
 def get_custom_compliance(obj) -> dict:
@@ -45,14 +56,9 @@ def get_custom_compliance(obj) -> dict:
     try:
         settings = yang_rule(rule, default_protocol(obj.device.platform))
         with using_schema(bound_schema_set(obj.device, settings.protocol)) as compiled:
-            canonical = settings.canonical_path or normalize.restconf_to_canonical(compiled, settings.path)
-            intended = obj.intended or {}
-            errors = normalize.validate_document(compiled, intended, canonical)
+            _canonical, intended, errors = normalized_intended(compiled, settings, obj.intended)
             if errors:
                 return _result(False, rule.config_ordered, missing=["Intended data is not valid:", *errors])
-            intended = normalize.normalize_document(
-                compiled, intended, canonical, strip_defaults=settings.strip_defaults
-            )
     except (YangSetupError, ValueError) as error:
         return _result(False, rule.config_ordered, missing=[str(error)])
     # Normalization already sorted every list whose order does not matter, so order is compared as-is.

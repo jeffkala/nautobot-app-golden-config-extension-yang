@@ -1,0 +1,26 @@
+# SR Linux CLI for the lab's security baseline (lab/golden-config/config_context.yml), in the order the lab
+# integration tests commit it. `{secret}` is replaced with a random value per run; secrets compare as set or not set.
+set / system ssh-server mgmt admin-state enable
+set / system ssh-server mgmt timeout 600
+set / system aaa authentication password lockout-policy attempts 3
+set / system aaa server-group tacacs type tacacs
+set / system aaa server-group tacacs server 192.0.2.10 network-instance mgmt
+set / system aaa server-group tacacs server 192.0.2.10 tacacs secret-key {secret}
+set / system aaa authentication authentication-method [ tacacs local ]
+set / system aaa authentication user gcyang-audit password {secret}
+set / system banner login-banner "Authorized access only."
+set / system ntp admin-state enable
+set / system ntp network-instance mgmt
+set / system ntp server 192.0.2.1
+set / system ntp ntp-key 1 key-type NTP_AUTH_SHA256 key-value {secret}
+set / system ntp server 192.0.2.1 key-id 1
+set / system logging remote-server 192.0.2.20 transport udp remote-port 514 network-instance mgmt
+set / system logging remote-server 192.0.2.20 facility local6 priority match-above informational
+set / system logging buffer security facility auth priority match-above informational
+delete / system snmp access-group SNMPv2-RO-Community
+set / system snmp access-group gcyang-v3 security-level auth-priv
+set / system snmp access-group gcyang-v3 security-entry gcyang-snmp user gcyang-snmp
+set / system snmp access-group gcyang-v3 security-entry gcyang-snmp authentication protocol hmac-sha2-256 password {secret}
+set / system snmp access-group gcyang-v3 security-entry gcyang-snmp privacy protocol cfb128-aes-128 password {secret}
+set / system json-rpc-server network-instance mgmt http admin-state disable
+set / system aaa authentication idle-timeout 600

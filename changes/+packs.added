@@ -1,0 +1,1 @@
+Added the "Import YANG Control Pack" job, which creates Golden Config features and YANG rules for every mapped catalog control of a platform, and the SR Linux Jinja snippet pack.

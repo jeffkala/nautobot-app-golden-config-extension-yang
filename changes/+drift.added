@@ -1,0 +1,1 @@
+Added drift acceptance: a non-compliant Golden Config result can be accepted with an owner, reason and expiry, and the Drift Report shows accepted drift apart from unaccepted drift.

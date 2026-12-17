@@ -7,7 +7,7 @@ from unittest import mock
 from nautobot.apps.testing import TestCase
 from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
 from nautobot_golden_config.models import ComplianceFeature, ComplianceRule
-from yang_adapters.adapters.base import RawResponse
+from yang_adapters.types import RawResponse
 
 from nautobot_golden_config_extension_yang import compiled, models
 from nautobot_golden_config_extension_yang.backup import collect_yang_config
@@ -62,7 +62,7 @@ class ConfigAdapter:
         return RawResponse("json_ietf", json.dumps(reply).encode())
 
 
-@mock.patch("nautobot_golden_config_extension_yang.discovery.catalog_paths", return_value=CATALOG)
+@mock.patch("nautobot_golden_config_extension_yang.rules.catalog_paths", return_value=CATALOG)
 class YangRulesTest(TestCase):
     """Rules on a platform discovered from lab modules; the platform default protocol is gNMI."""
 
@@ -70,7 +70,7 @@ class YangRulesTest(TestCase):
     def setUpTestData(cls):
         cls.platform, devices = fixtures.create_lab_devices()
         cls.device, cls.undiscovered = devices[0], devices[1]
-        with mock.patch("nautobot_golden_config_extension_yang.discovery.catalog_paths", return_value=CATALOG):
+        with mock.patch("nautobot_golden_config_extension_yang.rules.catalog_paths", return_value=CATALOG):
             SchemaDiscovery(
                 adapter_factory=factory({"lab-types": TYPES, "lab-sys": SYSTEM, "lab-dev": DEVIATIONS})
             ).run(cls.device)
@@ -126,6 +126,9 @@ class YangRulesTest(TestCase):
         result = self.backup(NTP, "/restconf/data/lab-sys:system/missing=1")
         self.assertIn(NTP, result["config"])
         self.assertIn("is not in the schema", result["failed"]["/restconf/data/lab-sys:system/missing=1"])
+        # A module outside the schema set fails instead of reading as empty.
+        result = self.backup(NTP, "/restconf/data/lab-other:settings")
+        self.assertIn("is not in the schema set", result["failed"]["/restconf/data/lab-other:settings"])
         with self.assertRaisesRegex(ConnectionError, "connection refused"):
             self.backup(NTP, AAA, adapter=ConfigAdapter(fail=True))
 

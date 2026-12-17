@@ -8,7 +8,21 @@ networks:
     ipam:
       config:
         - subnet: "172.24.24.0/24"
+volumes:
+  lab_git: {}
 services:
+  # Git server for the lab's Golden Config repositories (development/lab_git_server.py).
+  git:
+    image: "golden-config-extension-yang/nautobot:${NAUTOBOT_VER}-py${PYTHON_VER}"
+    entrypoint: ["python", "/source/development/lab_git_server.py"]
+    volumes:
+      - "../:/source"
+      - "lab_git:/srv/git"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/jinja.git/info/refs?service=git-upload-pack')"]
+      interval: "10s"
+      timeout: "5s"
+      retries: 6
   nautobot:
     networks:
       - "default"

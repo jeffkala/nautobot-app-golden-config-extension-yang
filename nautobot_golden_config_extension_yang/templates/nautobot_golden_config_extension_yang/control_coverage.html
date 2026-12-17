@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% load form_helpers helpers %}
+
+{% block content %}
+    <div class="card mb-3">
+        <div class="card-body">
+            <p class="text-muted">How each catalog control is enforced per platform: through an OpenConfig or native YANG path, through a CLI rule where no YANG path exists, or not at all where it does not apply (MH-3, MH-5).</p>
+            <form method="get" class="d-flex gap-2 align-items-end">
+                <div class="flex-fill">{% render_field form.platform %}</div>
+                <button type="submit" class="btn btn-primary mb-3">Show</button>
+            </form>
+        </div>
+    </div>
+    {% for report in reports %}
+        <div class="card mb-3">
+            <div class="card-header">
+                <strong>{{ report.platform|hyperlinked_object }}</strong>
+                {% for label, count in report.counts.items %}{% if count %}<span class="badge bg-secondary ms-2">{{ label }}: {{ count }}</span>{% endif %}{% endfor %}
+            </div>
+            <table class="table table-hover mb-0">
+                <thead><tr><th>Control</th><th>Coverage</th><th>Path</th><th>OpenConfig equivalent</th><th>Golden Config rule</th></tr></thead>
+                <tbody>
+                    {% for row, rule in report.rows %}
+                        <tr>
+                            <td>{{ row.title }}<div class="text-muted small">{{ row.control }}</div></td>
+                            <td>
+                                {% if row.status == "openconfig" %}<span class="badge bg-success">{{ statuses.openconfig }}</span>
+                                {% elif row.status == "native" %}<span class="badge bg-primary">{{ statuses.native }}</span>
+                                {% elif row.status == "cli" %}<span class="badge bg-warning text-dark">{{ statuses.cli }}</span>
+                                {% elif row.status == "not-applicable" %}<span class="badge bg-secondary">{{ statuses|get_item:"not-applicable" }}</span>
+                                {% else %}<span class="badge bg-light text-dark">{{ statuses.unmapped }}</span>{% endif %}
+                                {% if row.detail %}<div class="text-muted small">{{ row.detail }}</div>{% endif %}
+                            </td>
+                            <td>{% if row.path %}<code>{{ row.path }}</code>{% else %}{{ None|placeholder }}{% endif %}</td>
+                            <td>{% for path in row.openconfig_paths %}<div><code>{{ path }}</code></div>{% empty %}{% if row.status == "native" %}None{% else %}{{ None|placeholder }}{% endif %}{% endfor %}</td>
+                            <td>{% if rule %}{{ rule|hyperlinked_object }} <span class="text-muted small">({{ rule.get_config_type_display }})</span>{% else %}{{ None|placeholder }}{% endif %}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% empty %}
+        <div class="alert alert-info">No platform uses a network driver the control catalog covers.</div>
+    {% endfor %}
+{% endblock content %}

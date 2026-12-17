@@ -13,6 +13,7 @@ router.register("module-adoptions", views.ModuleAdoptionViewSet)
 router.register("tracked-paths", views.TrackedPathViewSet)
 router.register("yang-rule-extensions", views.YangRuleExtensionViewSet)
 router.register("yang-platform-settings", views.YangPlatformSettingViewSet)
+router.register("drift-acceptances", views.DriftAcceptanceViewSet)
 
 app_name = "nautobot_golden_config_extension_yang-api"
 urlpatterns = router.urls

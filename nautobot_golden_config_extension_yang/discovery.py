@@ -12,11 +12,11 @@ from django.utils.module_loading import import_string
 from nautobot.dcim.models import Device
 from nautobot_plugin_nornir.constants import NORNIR_SETTINGS
 from yang_adapters import discovery as yang_discovery
+from yang_adapters import paths as canonical_paths
 from yang_adapters import schema
-from yang_adapters.adapters import GnmiAdapter, NetconfAdapter
-from yang_adapters.adapters.base import DiscoveredModule, DiscoveredModules
+from yang_adapters.adapters import GnmiAdapter, NetconfAdapter, RestconfAdapter
+from yang_adapters.types import DiscoveredModule, DiscoveredModules
 
-from nautobot_golden_config_extension_yang.catalog import catalog_paths
 from nautobot_golden_config_extension_yang.choices import (
     AdoptionStatusChoices,
     CompileStatusChoices,
@@ -32,11 +32,12 @@ from nautobot_golden_config_extension_yang.models import (
     YangModule,
     YangPlatformSetting,
 )
+from nautobot_golden_config_extension_yang.rules import scope_paths
 
 logger = logging.getLogger(__name__)
 
 # NETCONF runs first: it serves module source and reports features and deviations, which gNMI cannot.
-DISCOVERY_ORDER = (ProtocolChoices.NETCONF, ProtocolChoices.GNMI)
+DISCOVERY_ORDER = (ProtocolChoices.NETCONF, ProtocolChoices.GNMI, ProtocolChoices.RESTCONF)
 # Preferred protocol for rules when a platform supports several (MH-8).
 PROTOCOL_PREFERENCE = (ProtocolChoices.GNMI, ProtocolChoices.NETCONF, ProtocolChoices.RESTCONF)
 REVIEWED = (AdoptionStatusChoices.ADOPTED, AdoptionStatusChoices.IGNORED, AdoptionStatusChoices.NEEDS_REVIEW)
@@ -53,14 +54,20 @@ def device_credentials(device: Device) -> tuple[str, str]:
     return username, password
 
 
-def open_adapter(device: Device, protocol: str, gnmi_origin: str | None = None):
-    """Return a read-only adapter for `device` over `protocol`; `gnmi_origin` overrides the per-path default."""
+def open_adapter(device: Device, protocol: str, gnmi_origin: str | None = None, compiled=None):
+    """Return an adapter for `device` over `protocol`.
+
+    `gnmi_origin` overrides the per-path default gNMI origin. `compiled` is the device's schema, which the NETCONF
+    adapter needs to render configuration XML for `set_config`.
+    """
     host = str((device.primary_ip4 or device.primary_ip6).host)
     username, password = device_credentials(device)
     if protocol == ProtocolChoices.GNMI:
         return GnmiAdapter(host, username, password, origin=gnmi_origin)
     if protocol == ProtocolChoices.NETCONF:
-        return NetconfAdapter(host, username, password)
+        return NetconfAdapter(host, username, password, schema=compiled)
+    if protocol == ProtocolChoices.RESTCONF:
+        return RestconfAdapter(host, username, password)
     raise ValueError(f"No adapter for protocol {protocol}.")
 
 
@@ -141,8 +148,11 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
         self._device_modules: dict[str, YangModule] = {}
 
     def run(self, device: Device) -> list[ProtocolOutcome]:
-        """Discover `device` over every protocol, then set its platform's default protocol."""
-        catalog = catalog_paths(device.platform.network_driver)
+        """Discover `device` over every protocol, then set its platform's default protocol.
+
+        The scope is the catalog's paths plus the paths of the platform's YANG rules (`rules.scope_paths`).
+        """
+        catalog = scope_paths(device.platform.network_driver)
         if not catalog:
             self.logger.warning(
                 "No catalog paths for network driver `%s`; only the module inventory is stored.",
@@ -192,7 +202,7 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
         yields a new SchemaSet (MH-7) instead of reusing another version's.
         """
         inventory_fingerprint = yang_discovery.fingerprint(inventory)
-        existing = None if self.force else self._unchanged(device, inventory.protocol, inventory_fingerprint)
+        existing = None if self.force else self._unchanged(device, inventory.protocol, inventory_fingerprint, catalog)
         if existing is not None:
             self.logger.info("%s is unchanged.", existing, extra={"object": existing})
             return existing, False
@@ -238,8 +248,13 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
         )
         return schema_set, existing is None
 
-    def _unchanged(self, device: Device, protocol: str, inventory_fingerprint: str) -> SchemaSet | None:
-        """Return the SchemaSet the device's version is bound to, if the device still advertises the same set."""
+    def _unchanged(
+        self, device: Device, protocol: str, inventory_fingerprint: str, catalog: list[str]
+    ) -> SchemaSet | None:
+        """Return the SchemaSet the device's version is bound to, if the device still advertises the same set.
+
+        A set that lacks a module the scope now names (a new rule path) is not reused, so the module is fetched.
+        """
         binding = (
             SchemaBinding.objects.filter(
                 software_version=device.software_version, protocol=protocol, device_type__isnull=True
@@ -247,9 +262,20 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
             .select_related("schema_set")
             .first()
         )
-        if binding and binding.schema_set.inventory_fingerprint == inventory_fingerprint:
-            return binding.schema_set
-        return None
+        if binding is None or binding.schema_set.inventory_fingerprint != inventory_fingerprint:
+            return None
+        in_scope = set(binding.schema_set.members.filter(in_scope=True).values_list("module__name", flat=True))
+        advertised = set(binding.schema_set.members.values_list("module__name", flat=True))
+        needed = {segment.module for path in catalog for segment in canonical_paths.parse(path)} & advertised
+        if not needed <= in_scope:
+            self.logger.info(
+                "%s: new paths in scope need %s; fetching.",
+                binding.schema_set,
+                ", ".join(sorted(needed - in_scope)),
+                extra={"object": binding.schema_set},
+            )
+            return None
+        return binding.schema_set
 
     def _fetch_scope(  # pylint: disable=too-many-arguments  # all inputs of one fetch
         self,
@@ -364,7 +390,7 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
         SchemaMember.objects.bulk_create(rows)
 
     def _tracked_paths(self, schema_set: SchemaSet, index: dict, catalog: list[str]) -> None:
-        """Track each catalog path the compiled schema has."""
+        """Track each scope path (catalog and rule paths) the compiled schema has."""
         for path in catalog:
             info = index.get(path)
             if info is None:

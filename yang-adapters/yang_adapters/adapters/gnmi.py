@@ -1,11 +1,11 @@
-"""gNMI adapter (read-only until remediation is implemented)."""
+"""gNMI adapter."""
 
 import json
 
 from pygnmi.client import gNMIclient
 
-from yang_adapters import discovery, paths
-from yang_adapters.adapters.base import CanonicalPath, Change, DiscoveredModules, RawResponse, SetResult
+from yang_adapters import discovery, paths, remediation
+from yang_adapters.types import CanonicalPath, Change, DiscoveredModules, RawResponse, SetResult
 
 
 class GnmiAdapter:
@@ -83,5 +83,22 @@ class GnmiAdapter:
         )
 
     def set_config(self, changes: list[Change], dry_run: bool = True) -> SetResult:
-        """Not implemented: configuration changes arrive with remediation."""
-        raise NotImplementedError("gNMI Set is not implemented; remediation is a later feature.")
+        """Apply `changes` in one SetRequest, which the server applies completely or not at all.
+
+        With `dry_run`, or without changes, only the request is returned, as JSON in `payload`.
+        """
+        request = remediation.gnmi_set(changes, self.origin)
+        payload = json.dumps({operation: items for operation, items in request.items() if items}, indent=2)
+        if dry_run or not changes:
+            return SetResult(dry_run=dry_run, payload=payload)
+        # pygnmi sends a `str` value as-is and JSON-encodes anything else, so values go as JSON text.
+        with self._client() as client:
+            response = client.set(
+                delete=request["delete"] or None,
+                replace=[(path, json.dumps(value)) for path, value in request["replace"]] or None,
+                update=[(path, json.dumps(value)) for path, value in request["update"]] or None,
+                encoding="json_ietf",
+            )
+        return SetResult(
+            dry_run=False, payload=payload, committed=True, detail=f"SetResponse timestamp {response.get('timestamp')}"
+        )

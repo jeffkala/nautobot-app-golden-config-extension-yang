@@ -20,8 +20,8 @@ import libyang
 from lxml import etree
 
 from yang_adapters import messages, paths, xmlsafe
-from yang_adapters.adapters.base import CanonicalPath, RawResponse
 from yang_adapters.schema import CompiledSchema
+from yang_adapters.types import CanonicalPath, RawResponse
 
 
 class NormalizeError(ValueError):
@@ -85,10 +85,11 @@ def embed(document: Mapping, path: CanonicalPath | str) -> dict:
     return value
 
 
-def _merge(target: dict, source: Mapping) -> None:
+def merge(target: dict, source: Mapping) -> None:
+    """Merge RFC 7951 tree `source` into `target`, container by container."""
     for key, value in source.items():
         if isinstance(value, dict) and isinstance(target.get(key), dict):
-            _merge(target[key], value)
+            merge(target[key], value)
         else:
             target[key] = value
 
@@ -116,7 +117,7 @@ def _gnmi_tree(reply: Mapping, requested: Iterable[CanonicalPath | str]) -> dict
             value = update.get("val")
             if segments[-1].keys and isinstance(value, dict):
                 value = [{**dict(segments[-1].keys), **value}]
-            _merge(tree, embed({top_level_key(text): value}, text))
+            merge(tree, embed({top_level_key(text): value}, text))
     return tree
 
 
@@ -191,14 +192,33 @@ def validate_document(compiled: CompiledSchema, document: Mapping, path: Canonic
     return [messages.describe(error, compiled) for error in compiled.validate(embed(document, path))]
 
 
+def require_in_schema(compiled: CompiledSchema, path: CanonicalPath | str) -> None:
+    """Check that the compiled schema has the node `path` names.
+
+    Parsing drops data of modules the schema does not have, so without this a path outside the schema would
+    read as empty instead of failing.
+
+    Raises:
+        paths.PathError: When the schema has no such node.
+    """
+    if paths.keyless(path) not in compiled.index():
+        raise paths.PathError(
+            f"`{paths.keyless(path)}` is not in the schema set. If its module is advertised, run Discover YANG "
+            "Schemas again: rule paths bring their modules into scope."
+        )
+
+
 def response_tree(compiled: CompiledSchema, response: RawResponse, requested: Iterable[CanonicalPath | str]) -> dict:
-    """Turn a `get_config` reply (NETCONF XML or gNMI JSON) into one RFC 7951 tree, without state, defaults kept.
+    """Turn a `get_config` reply (NETCONF XML, gNMI JSON_IETF or a RESTCONF tree) into one RFC 7951 tree, without state, defaults kept.
 
     Defaults are stripped per rule later, by `normalize_document`.
     """
     if response.encoding == "xml":
         children = _xml_children(response.data)
         return _normalized(compiled, children, "xml", strip_defaults=False) if children else {}
+    if response.encoding == "json":
+        # Already one RFC 7951 tree (RESTCONF replies assembled by the adapter).
+        return normalize_tree(compiled, json.loads(response.data), strip_defaults=False)
     return normalize_tree(compiled, _gnmi_tree(json.loads(response.data), requested), strip_defaults=False)
 
 
@@ -206,14 +226,15 @@ def response_tree(compiled: CompiledSchema, response: RawResponse, requested: It
 # set is compared (SPEC section 8).
 DEFAULT_SECRET_LEAVES = frozenset(
     {
+        "admin-password",
+        "auth-password",
+        "community",
+        "key-value",
         "password",
         "password-hashed",
+        "private-key",
         "secret",
         "secret-key",
-        "auth-password",
-        "admin-password",
-        "key-value",
-        "private-key",
     }
 )
 MASKED_VALUE = "<masked>"
@@ -303,7 +324,7 @@ def restconf_to_canonical(compiled: CompiledSchema, path: str) -> str:
         if not sep:
             canonical.append(node)
             continue
-        keys = _list_keys(compiled, "/" + "/".join(schema_path), path)
+        keys = list_keys(compiled, "/" + "/".join(schema_path), path)
         key_values = [unquote(value) for value in values.split(",")]
         if len(keys) != len(key_values):
             raise paths.PathError(f"`{node}` has keys {keys}, got {len(key_values)} value(s): {path}")
@@ -311,7 +332,7 @@ def restconf_to_canonical(compiled: CompiledSchema, path: str) -> str:
     return "/".join(canonical)
 
 
-def _list_keys(compiled: CompiledSchema, schema_path: str, path: str) -> list[str]:
+def list_keys(compiled: CompiledSchema, schema_path: str, path: str) -> list[str]:
     """The key names of the list at `schema_path`; `path` is the RESTCONF path, for the error message."""
     try:
         found = list(compiled.context.find_path(schema_path))

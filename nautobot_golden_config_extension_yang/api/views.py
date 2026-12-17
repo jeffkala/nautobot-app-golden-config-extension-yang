@@ -86,3 +86,13 @@ class YangPlatformSettingViewSet(NautobotModelViewSet):  # pylint: disable=too-m
     queryset = models.YangPlatformSetting.objects.select_related("platform")
     serializer_class = serializers.YangPlatformSettingSerializer
     filterset_class = filters.YangPlatformSettingFilterSet
+
+
+class DriftAcceptanceViewSet(NautobotModelViewSet):  # pylint: disable=too-many-ancestors
+    """DriftAcceptance viewset."""
+
+    queryset = models.DriftAcceptance.objects.select_related(
+        "config_compliance__device", "config_compliance__rule__feature", "accepted_by"
+    )
+    serializer_class = serializers.DriftAcceptanceSerializer
+    filterset_class = filters.DriftAcceptanceFilterSet

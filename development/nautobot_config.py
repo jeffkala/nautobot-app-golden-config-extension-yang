@@ -127,6 +127,10 @@ PLUGINS = [
 
 # Apps configuration settings. These settings are used by various Apps that the user may have installed.
 # Each key in the dictionary is the name of an installed App and its value is a dictionary of settings.
+# netutils has no config parser for SR Linux. Its `info flat` output is one `set / ...` line per leaf, which the
+# generic space-based `linux` parser sections correctly, so Golden Config CLI rules work on SR Linux (MH-3).
+NETWORK_DRIVERS = {"netutils_parser": {"nokia_srl": "linux"}}
+
 PLUGINS_CONFIG = {
     "nautobot_plugin_nornir": {
         "nornir_settings": {

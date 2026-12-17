@@ -32,6 +32,14 @@ class TestParse(unittest.TestCase):
                 paths.parse(bad)
 
 
+class TestKeyless(unittest.TestCase):
+    def test_keys_dropped_and_modules_named_where_they_change(self):
+        self.assertEqual(
+            paths.keyless("a:system/b:aaa/server-group[name=x/y]/server[address=1]/a:port"),
+            "a:system/b:aaa/server-group/server/a:port",
+        )
+
+
 class TestGnmi(unittest.TestCase):
     def test_native_path_has_no_origin(self):
         self.assertEqual(paths.to_gnmi("srl_nokia-system:system/srl_nokia-ntp:ntp"), "/system/ntp")

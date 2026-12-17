@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% load form_helpers static %}
+
+{% block content %}
+    <form method="post" class="row justify-content-center">
+        {% csrf_token %}
+        <div class="col-lg-8 col-md-10">
+            {% if form.non_field_errors %}
+                <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+            {% endif %}
+            <div class="card mb-3">
+                <div class="card-header"><strong>Golden Config YANG Rule</strong></div>
+                <div class="card-body">
+                    <p class="text-muted">Pick a path from the platform's discovered schema. The rule compares the device's configuration at that path with the intended snippet, after normalization; Golden Config backs it up and checks it like any other rule.</p>
+                    {% render_field form.platform %}
+                    {% render_field form.feature %}
+                    {% render_field form.new_feature %}
+                    {% render_field form.path %}
+                    <datalist id="yang-path-suggestions"></datalist>
+                    <div id="yang-path-status" class="form-text mb-3"></div>
+                    {% render_field form.description %}
+                    {% render_field form.allow_unverified %}
+                </div>
+            </div>
+            <div class="text-end mb-5">
+                <a href="{% url 'plugins:nautobot_golden_config_extension_yang:yangruleextension_list' %}" class="btn btn-outline-secondary">Cancel</a>
+                <button type="submit" class="btn btn-primary">Create</button>
+            </div>
+        </div>
+    </form>
+{% endblock content %}
+
+{% block javascript %}
+    {{ block.super }}
+    <script src="{% static 'nautobot_golden_config_extension_yang/js/path_autocomplete.js' %}"
+            data-search-url="{% url 'plugins:nautobot_golden_config_extension_yang:path_search' %}"></script>
+{% endblock javascript %}

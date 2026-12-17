@@ -30,7 +30,7 @@ class YangTabTest(TestCase):
     def setUpTestData(cls):
         _, devices = fixtures.create_lab_devices()
         cls.old_version, cls.new_version = devices[0].software_version, devices[1].software_version
-        with mock.patch("nautobot_golden_config_extension_yang.discovery.catalog_paths", return_value=CATALOG):
+        with mock.patch("nautobot_golden_config_extension_yang.rules.catalog_paths", return_value=CATALOG):
             for device, system in ((devices[0], SYSTEM_V1), (devices[1], SYSTEM_V2)):
                 sources = {"lab-types": TYPES, "lab-sys": system, "lab-dev": DEVIATIONS}
                 SchemaDiscovery(adapter_factory=factory(sources)).run(device)

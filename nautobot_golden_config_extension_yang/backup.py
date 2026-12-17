@@ -62,7 +62,9 @@ def _canonical_paths(compiled, rules: list[YangRule], failed: dict) -> dict[str,
     canonical = {}
     for rule in rules:
         try:
-            canonical[rule.path] = rule.canonical_path or normalize.restconf_to_canonical(compiled, rule.path)
+            path = rule.canonical_path or normalize.restconf_to_canonical(compiled, rule.path)
+            normalize.require_in_schema(compiled, path)
+            canonical[rule.path] = path
         except paths.PathError as error:
             failed[rule.path] = str(error)
     return canonical

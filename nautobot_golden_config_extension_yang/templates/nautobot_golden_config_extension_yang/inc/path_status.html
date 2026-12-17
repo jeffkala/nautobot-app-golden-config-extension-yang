@@ -1,0 +1,5 @@
+{% if status == "verified" %}<span class="badge bg-success">Verified</span>
+{% elif status == "empty" %}<span class="badge bg-warning text-dark" title="The probe found the path but no data">Empty</span>
+{% elif status == "error" %}<span class="badge bg-danger">Error</span>
+{% elif status == "advertised" %}<span class="badge bg-info text-dark" title="In the schema, not probed yet">Advertised</span>
+{% else %}<span class="badge bg-light text-dark" title="No verification probe tracks this path">Not tracked</span>{% endif %}

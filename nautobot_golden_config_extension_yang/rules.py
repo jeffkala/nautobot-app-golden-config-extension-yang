@@ -5,13 +5,15 @@ from dataclasses import dataclass
 from django.db.models import Q
 from nautobot.dcim.models import Device, Platform
 from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
-from yang_adapters import normalize
+from yang_adapters import normalize, paths
 
+from nautobot_golden_config_extension_yang.catalog import catalog_paths
 from nautobot_golden_config_extension_yang.models import (
     SchemaBinding,
     SchemaSet,
     YangPlatformSetting,
     YangRuleExtension,
+    restconf_tail,
 )
 
 
@@ -82,6 +84,31 @@ def platform_rules(platform: Platform) -> dict[str, YangRule]:
         return {}
     protocol = default_protocol(platform)
     return {rule.match_config.strip(): yang_rule(rule, protocol) for rule in rules}
+
+
+def scope_paths(network_driver: str) -> list[str]:
+    """The paths discovery fetches and compiles modules for: the catalog's and those of the driver's `yang` rules.
+
+    A rule on a path outside the catalog brings its module into scope on the next discovery (SPEC 6.0).
+    """
+    # Deferred to call time: Golden Config's models module imports the custom compliance function, which uses
+    # this module, while it is still loading.
+    from nautobot_golden_config.models import ComplianceRule  # pylint: disable=import-outside-toplevel
+
+    scope = list(catalog_paths(network_driver))
+    rules = ComplianceRule.objects.filter(
+        platform__network_driver=network_driver, config_type=ComplianceRuleConfigTypeChoice.TYPE_YANG
+    ).select_related("yang_extension")
+    for rule in rules:
+        extension = getattr(rule, "yang_extension", None)
+        if extension and extension.canonical_path:
+            path = paths.keyless(extension.canonical_path)
+        else:
+            # RESTCONF percent-encodes `/` in key values, so dropping each `=keys` part leaves the schema path.
+            path = "/".join(segment.split("=", 1)[0] for segment in restconf_tail(rule.match_config).split("/"))
+        if path and path not in scope:
+            scope.append(path)
+    return scope
 
 
 def bound_schema_set(device: Device, protocol: str) -> SchemaSet:

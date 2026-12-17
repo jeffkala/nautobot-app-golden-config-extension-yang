@@ -1,0 +1,6 @@
+{% with status=record.status %}
+    {% if status == "active" %}<span class="badge bg-info text-dark">Accepted</span>
+    {% elif status == "expired" %}<span class="badge bg-danger">Expired</span>
+    {% elif status == "changed" %}<span class="badge bg-warning text-dark" title="The drift differs from what was accepted">Drift changed</span>
+    {% elif status == "resolved" %}<span class="badge bg-success">Resolved</span>{% endif %}
+{% endwith %}

@@ -1,0 +1,21 @@
+{#- Control `remote-syslog`: remote syslog servers. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
+{%- set baseline = config_context.security_baseline | default({}) %}
+{%- set servers = baseline.syslog_servers | default([]) %}
+{%- if servers %}
+openconfig-system:remote-servers:
+  remote-server:
+{%- for server in servers %}
+    - host: "{{ server.host }}"
+      config:
+        host: "{{ server.host }}"
+        remote-port: {{ server.port | default(514) }}
+{%- if server.network_instance is defined %}
+        network-instance: "{{ server.network_instance }}"
+{%- endif %}
+      selectors:
+        selector:
+          - facility: "openconfig-system-logging:{{ server.facility }}"
+            severity: "{{ server.severity }}"
+            config: {facility: "openconfig-system-logging:{{ server.facility }}", severity: "{{ server.severity }}"}
+{%- endfor %}
+{%- endif %}

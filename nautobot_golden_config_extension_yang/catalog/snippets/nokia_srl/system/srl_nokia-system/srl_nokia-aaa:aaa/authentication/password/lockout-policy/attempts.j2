@@ -1,0 +1,6 @@
+{#- Control `authentication-retries`: failed logins before lockout. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
+{%- set baseline = config_context.security_baseline | default({}) %}
+{%- set aaa = baseline.aaa | default({}) %}
+{%- if aaa.lockout_attempts is defined %}
+srl_nokia-aaa:attempts: {{ aaa.lockout_attempts }}
+{%- endif %}

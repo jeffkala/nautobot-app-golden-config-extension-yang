@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from yang_adapters import discovery
-from yang_adapters.adapters.base import DiscoveredModule, DiscoveredModules
+from yang_adapters.types import DiscoveredModule, DiscoveredModules
 
 FIXTURES = Path(__file__).parent / "fixtures" / "srlinux"
 VERSIONS = ("25.10.5", "26.7.2")

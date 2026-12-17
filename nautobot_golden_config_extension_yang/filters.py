@@ -2,7 +2,7 @@
 
 from django.contrib.auth import get_user_model
 from nautobot.apps.filters import NaturalKeyOrPKMultipleChoiceFilter, NautobotFilterSet, SearchFilter
-from nautobot.dcim.models import Platform
+from nautobot.dcim.models import Device, Platform
 
 from nautobot_golden_config_extension_yang import models
 
@@ -112,4 +112,28 @@ class YangPlatformSettingFilterSet(NautobotFilterSet):  # pylint: disable=too-ma
         """Meta attributes for filter."""
 
         model = models.YangPlatformSetting
+        fields = "__all__"
+
+
+class DriftAcceptanceFilterSet(NautobotFilterSet):  # pylint: disable=too-many-ancestors
+    """Filter for DriftAcceptance."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "reason": "icontains",
+            "config_compliance__device__name": "icontains",
+            "config_compliance__rule__feature__name": "icontains",
+        }
+    )
+    device = NaturalKeyOrPKMultipleChoiceFilter(
+        field_name="config_compliance__device", queryset=Device.objects.all(), to_field_name="name", label="Device"
+    )
+    accepted_by = NaturalKeyOrPKMultipleChoiceFilter(
+        queryset=get_user_model().objects.all(), to_field_name="username", label="Accepted by"
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DriftAcceptance
         fields = "__all__"

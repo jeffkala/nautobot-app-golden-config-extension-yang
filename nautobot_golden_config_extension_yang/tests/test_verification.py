@@ -3,7 +3,7 @@
 import json
 
 from nautobot.apps.testing import TestCase
-from yang_adapters.adapters.base import RawResponse
+from yang_adapters.types import RawResponse
 
 from nautobot_golden_config_extension_yang import choices, models
 from nautobot_golden_config_extension_yang.tests import fixtures

@@ -1,8 +1,11 @@
 """Forms for nautobot_golden_config_extension_yang."""
 
 from django import forms
+from django.contrib.auth import get_user_model
 from nautobot.apps.constants import CHARFIELD_MAX_LENGTH
 from nautobot.apps.forms import (
+    BootstrapMixin,
+    DatePicker,
     DynamicModelChoiceField,
     DynamicModelMultipleChoiceField,
     NautobotBulkEditForm,
@@ -14,8 +17,8 @@ from nautobot.apps.forms import (
     TagsBulkEditFormMixin,
     add_blank_choice,
 )
-from nautobot.dcim.models import DeviceType, Platform, SoftwareVersion
-from nautobot_golden_config.models import ComplianceRule
+from nautobot.dcim.models import Device, DeviceType, Platform, SoftwareVersion
+from nautobot_golden_config.models import ComplianceFeature, ComplianceRule, ConfigCompliance
 
 from nautobot_golden_config_extension_yang import choices, models
 
@@ -241,5 +244,105 @@ class YangPlatformSettingFilterForm(NautobotFilterForm):  # pylint: disable=too-
     )
     overridden = forms.NullBooleanField(
         required=False, widget=StaticSelect2(choices=(("", "---------"), ("True", "Yes"), ("False", "No")))
+    )
+    tags = TagFilterField(model)
+
+
+class CliPathFinderForm(BootstrapMixin, forms.Form):
+    """Find YANG paths for a CLI line or keywords on a platform (MH-4)."""
+
+    platform = DynamicModelChoiceField(queryset=Platform.objects.all())
+    q = forms.CharField(
+        label="CLI line or keywords",
+        max_length=CHARFIELD_MAX_LENGTH,
+        help_text="For example `set / system ntp server 192.0.2.1` or `ntp server`.",
+    )
+
+
+class ControlCoverageForm(BootstrapMixin, forms.Form):
+    """Choose the platform of the control coverage report."""
+
+    platform = DynamicModelChoiceField(queryset=Platform.objects.all(), required=False)
+
+
+class YangRuleCreateForm(BootstrapMixin, forms.Form):
+    """Create a Golden Config `yang` rule and its YANG settings from a path (SPEC 6.4, MH-2, MH-6)."""
+
+    platform = DynamicModelChoiceField(queryset=Platform.objects.all())
+    feature = DynamicModelChoiceField(
+        queryset=ComplianceFeature.objects.all(),
+        required=False,
+        help_text="An existing Golden Config feature. Golden Config allows one rule per feature and platform.",
+    )
+    new_feature = forms.CharField(
+        label="Or a new feature",
+        required=False,
+        max_length=CHARFIELD_MAX_LENGTH,
+        help_text="Name of a feature to create, such as `ntp`.",
+    )
+    path = forms.CharField(
+        max_length=models.PATH_MAX_LENGTH,
+        help_text="Type a CLI keyword or part of a path and pick a suggestion, for example `ntp server`.",
+        widget=forms.TextInput(attrs={"list": "yang-path-suggestions", "autocomplete": "off"}),
+    )
+    description = forms.CharField(required=False, max_length=CHARFIELD_MAX_LENGTH)
+    allow_unverified = forms.BooleanField(
+        required=False,
+        label="Allow an unverified path",
+        help_text="Create the rule even though no verification probe found data at the path (MH-6).",
+    )
+
+    def clean(self):
+        """Exactly one of feature and new feature; the feature has no rule on the platform yet."""
+        cleaned = super().clean()
+        feature, new_feature, platform = cleaned.get("feature"), cleaned.get("new_feature"), cleaned.get("platform")
+        if bool(feature) == bool(new_feature):
+            raise forms.ValidationError("Choose an existing feature or name a new one.")
+        if new_feature and ComplianceFeature.objects.filter(name=new_feature).exists():
+            self.add_error("new_feature", f"Feature `{new_feature}` exists; choose it above.")
+        if feature and platform and ComplianceRule.objects.filter(feature=feature, platform=platform).exists():
+            self.add_error("feature", f"`{feature}` already has a rule on {platform}.")
+        return cleaned
+
+
+class DriftAcceptanceForm(NautobotModelForm):  # pylint: disable=too-many-ancestors
+    """Accept a non-compliant result as a documented exception (SH-1)."""
+
+    config_compliance = DynamicModelChoiceField(
+        queryset=ConfigCompliance.objects.filter(compliance=False),
+        label="Compliance result",
+        query_params={"compliance": False},
+    )
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DriftAcceptance
+        fields = "__all__"
+        widgets = {"expires": DatePicker()}
+
+
+class DriftAcceptanceBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):  # pylint: disable=too-many-ancestors
+    """DriftAcceptance bulk edit form: extend or shorten several acceptances at once."""
+
+    pk = forms.ModelMultipleChoiceField(queryset=models.DriftAcceptance.objects.all(), widget=forms.MultipleHiddenInput)
+    expires = forms.DateField(required=False, widget=DatePicker())
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = []
+
+
+class DriftAcceptanceFilterForm(NautobotFilterForm):  # pylint: disable=too-many-ancestors
+    """Filter form for DriftAcceptance."""
+
+    model = models.DriftAcceptance
+    field_order = ["q", "device", "accepted_by"]
+
+    q = forms.CharField(required=False, label="Search")
+    device = DynamicModelMultipleChoiceField(queryset=Device.objects.all(), to_field_name="name", required=False)
+    accepted_by = DynamicModelMultipleChoiceField(
+        queryset=get_user_model().objects.all(), to_field_name="username", required=False
     )
     tags = TagFilterField(model)

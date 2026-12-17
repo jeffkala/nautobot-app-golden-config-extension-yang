@@ -1,0 +1,1 @@
+Added the "Import Benchmark (STIG XCCDF)" job, which reads a DISA STIG XCCDF file and attaches a draft control catalog, with each rule classified as configuration, operational state or manual, for lab mapping and review.

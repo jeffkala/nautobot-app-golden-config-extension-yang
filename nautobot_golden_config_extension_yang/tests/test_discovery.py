@@ -4,7 +4,8 @@ from unittest import mock
 
 from nautobot.apps.testing import TestCase
 from nautobot.dcim.models import Device
-from yang_adapters.adapters.base import DiscoveredModule, DiscoveredModules
+from nautobot_golden_config.models import ComplianceFeature
+from yang_adapters.types import DiscoveredModule, DiscoveredModules
 
 from nautobot_golden_config_extension_yang import choices, models
 from nautobot_golden_config_extension_yang.discovery import SchemaDiscovery, representative_devices
@@ -22,6 +23,8 @@ SYSTEM_V2 = SYSTEM_V1.replace("revision 2024-01-01;", "revision 2025-01-01;").re
 DEVIATIONS = """module lab-dev { yang-version 1.1; namespace "urn:lab:dev"; prefix dev;
   import lab-sys { prefix sys; } revision 2024-01-01;
   deviation "/sys:system/sys:ntp/sys:server/sys:key-id" { deviate not-supported; } }"""
+UNUSED = """module lab-unused { yang-version 1.1; namespace "urn:lab:unused"; prefix u; revision 2020-01-01;
+  container extra { leaf motd { type string; } } }"""
 CATALOG = [
     "lab-sys:system/hostname",
     "lab-sys:system/login-banner",
@@ -65,12 +68,15 @@ class FakeAdapter:
         return self.sources.get(name) if self.protocol == "netconf" else None
 
 
-def factory(sources, failing=()):
-    """Adapter factory for `SchemaDiscovery` serving `sources`; protocols in `failing` refuse connections."""
+def factory(sources, failing=("restconf",)):
+    """Adapter factory for `SchemaDiscovery` serving `sources`; protocols in `failing` refuse connections.
+
+    RESTCONF fails by default, as on the SR Linux lab, which has no RESTCONF server.
+    """
     return lambda device, protocol: FakeAdapter(protocol, sources, fail=protocol in failing)
 
 
-@mock.patch("nautobot_golden_config_extension_yang.discovery.catalog_paths", return_value=CATALOG)
+@mock.patch("nautobot_golden_config_extension_yang.rules.catalog_paths", return_value=CATALOG)
 class SchemaDiscoveryTest(TestCase):
     """Discovery stores, compiles, binds and carries adoptions forward."""
 
@@ -85,7 +91,9 @@ class SchemaDiscoveryTest(TestCase):
 
     def discover(self, device, sources=None, failing=(), force=False):
         """Run discovery for `device`; return outcomes by protocol."""
-        discovery = SchemaDiscovery(force=force, adapter_factory=factory(sources or self.sources(), failing))
+        discovery = SchemaDiscovery(
+            force=force, adapter_factory=factory(sources or self.sources(), ("restconf", *failing))
+        )
         return {outcome.protocol: outcome for outcome in discovery.run(device)}
 
     def test_stores_compiles_and_binds_each_protocol(self, _catalog):
@@ -131,6 +139,20 @@ class SchemaDiscoveryTest(TestCase):
         self.assertEqual(rebuilt["netconf"].schema_set.pk, first["netconf"].schema_set.pk)
         self.assertEqual(rebuilt["netconf"].schema_set.members.count(), 5)
         self.assertEqual(models.SchemaSet.objects.count(), 2)
+
+    def test_rule_path_brings_its_module_into_scope(self, _catalog):
+        sources = {**self.sources(), "lab-unused": UNUSED}
+        first = self.discover(self.devices[0], sources)
+        self.assertFalse(first["netconf"].schema_set.members.get(module__name="lab-unused").in_scope)
+        feature = ComplianceFeature.objects.create(name="motd", slug="motd")
+        fixtures.yang_rule(feature, self.platform, "lab-unused:extra")
+        second = self.discover(self.devices[0], sources)
+        for protocol in ("netconf", "gnmi"):
+            with self.subTest(protocol=protocol):
+                schema_set = second[protocol].schema_set
+                self.assertNotEqual(schema_set, first[protocol].schema_set)
+                self.assertTrue(schema_set.members.get(module__name="lab-unused").in_scope)
+                self.assertTrue(schema_set.tracked_paths.filter(canonical_path="lab-unused:extra").exists())
 
     def test_failed_protocol_is_reported_and_default_uses_the_one_that_worked(self, _catalog):
         outcomes = self.discover(self.devices[0], failing=("gnmi",))

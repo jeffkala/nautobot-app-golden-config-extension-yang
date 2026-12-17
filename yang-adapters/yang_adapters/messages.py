@@ -99,13 +99,13 @@ def _structure_message(body: str, where: str, path: str, parent: str, name: str)
     return None
 
 
+# libyang-python reports restrictions written on the leaf's type statement; one inherited unchanged from a
+# typedef is not exposed, and the message then leaves the bound out.
 def _range(node) -> str:
-    if isinstance(node, (libyang.SLeaf, libyang.SLeafList)) and node.type().range():
-        return f" {node.type().range()}"
-    return ""
+    ranges = list(node.type().all_ranges()) if isinstance(node, (libyang.SLeaf, libyang.SLeafList)) else []
+    return f" {' and '.join(ranges)}" if ranges else ""
 
 
 def _length(node) -> str:
-    if isinstance(node, (libyang.SLeaf, libyang.SLeafList)) and node.type().length():
-        return f" (allowed {node.type().length()})"
-    return ""
+    lengths = list(node.type().all_lengths()) if isinstance(node, (libyang.SLeaf, libyang.SLeafList)) else []
+    return f" (allowed {' and '.join(lengths)})" if lengths else ""

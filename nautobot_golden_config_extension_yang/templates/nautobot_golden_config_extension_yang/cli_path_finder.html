@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% load form_helpers %}
+
+{% block content %}
+    <div class="card mb-3">
+        <div class="card-body">
+            <p class="text-muted">Enter an SR Linux CLI line or a few keywords. Reviewed mappings come from controls proven on the lab; schema search covers every path the platform's schema sets have. Native and OpenConfig paths are listed side by side.</p>
+            <form method="get">
+                {% render_field form.platform %}
+                {% render_field form.q %}
+                <button type="submit" class="btn btn-primary">Find paths</button>
+            </form>
+        </div>
+    </div>
+    {% if searched %}
+        {% if not has_schema %}
+            <div class="alert alert-warning">{{ platform }} has no schema set yet, so only reviewed mappings are searched. Run <strong>Discover YANG Schemas</strong> for one of its devices to search its schema.</div>
+        {% endif %}
+        <div class="row">
+            <div class="col-lg-6">
+                <div class="card mb-3">
+                    <div class="card-header"><strong>Native</strong> ({{ native|length }})</div>
+                    {% include "nautobot_golden_config_extension_yang/inc/path_matches.html" with matches=native %}
+                </div>
+            </div>
+            <div class="col-lg-6">
+                <div class="card mb-3">
+                    <div class="card-header"><strong>OpenConfig</strong> ({{ openconfig|length }})</div>
+                    {% include "nautobot_golden_config_extension_yang/inc/path_matches.html" with matches=openconfig %}
+                </div>
+            </div>
+        </div>
+    {% endif %}
+{% endblock content %}

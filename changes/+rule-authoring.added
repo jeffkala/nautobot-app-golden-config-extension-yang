@@ -1,0 +1,1 @@
+Added the "Create YANG Rule" form, which creates a Golden Config YANG rule from a suggested schema path and warns about unverified paths.

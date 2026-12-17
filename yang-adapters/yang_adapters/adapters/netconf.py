@@ -1,15 +1,22 @@
-"""NETCONF adapter (read-only until remediation is implemented)."""
+"""NETCONF adapter."""
 
 from contextlib import contextmanager
 
 from ncclient import manager
 from ncclient.operations.rpc import RPCError
 
-from yang_adapters import discovery, paths
-from yang_adapters.adapters.base import CanonicalPath, Change, DiscoveredModules, RawResponse, SetResult
+from yang_adapters import discovery, paths, remediation
 from yang_adapters.constants import NETCONF_BASE_NS, YANG_LIBRARY_NS
+from yang_adapters.schema import CompiledSchema
+from yang_adapters.types import CanonicalPath, Change, DiscoveredModules, RawResponse, SetResult
 
 YANG_LIBRARY_FILTER = f'<yang-library xmlns="{YANG_LIBRARY_NS}"/>'
+
+
+def _roots(changes: list[Change]) -> list[CanonicalPath]:
+    """The top-level container of each change, read back to prove the session works after a commit."""
+    roots = {paths.parse(change.path)[0] for change in changes}
+    return [CanonicalPath(f"{root.module}:{root.name}") for root in sorted(roots, key=lambda root: root.name)]
 
 
 class NetconfAdapter:
@@ -26,9 +33,13 @@ class NetconfAdapter:
         port: int = 830,
         hostkey_verify: bool = False,
         timeout: int = 60,
+        schema: CompiledSchema | None = None,
+        confirm_timeout: int = 120,
     ):
-        """Store connection settings."""
+        """Store connection settings; `set_config` needs the device's compiled `schema` to render XML."""
         self.host = host
+        self.schema = schema
+        self.confirm_timeout = confirm_timeout
         self._connect_args = {
             "host": host,
             "port": port,
@@ -91,5 +102,36 @@ class NetconfAdapter:
         return RawResponse(encoding="xml", data=reply.data_xml.encode())
 
     def set_config(self, changes: list[Change], dry_run: bool = True) -> SetResult:
-        """Not implemented: configuration changes arrive with remediation."""
-        raise NotImplementedError("NETCONF edit-config is not implemented; remediation is a later feature.")
+        """Apply `changes` through the candidate datastore with a confirmed commit (RFC 6241 sections 8.3, 8.4).
+
+        The candidate is locked and cleared, every change is edited in, and the candidate is validated and
+        committed with a confirm timeout. The changed paths are then read back over the same session; only if
+        that works is the commit confirmed, so a change that cuts management access rolls back on the device
+        when the timeout expires. Any error before the confirming commit discards the candidate, and cancels
+        the pending commit, leaving the running configuration unchanged.
+
+        With `dry_run`, or without changes, only the `<config>` elements are returned in `payload`.
+        """
+        if self.schema is None:
+            raise remediation.RemediationError("The NETCONF adapter needs the device's compiled schema to push.")
+        configs = remediation.netconf_configs(self.schema, changes)
+        payload = "\n".join(configs)
+        if dry_run or not changes:
+            return SetResult(dry_run=dry_run, payload=payload)
+        with self._session() as session, session.locked("candidate"):
+            pending = False
+            try:
+                session.discard_changes()
+                for config in configs:
+                    session.edit_config(target="candidate", config=config)
+                session.validate(source="candidate")
+                session.commit(confirmed=True, timeout=str(self.confirm_timeout))
+                pending = True
+                self.get_config(_roots(changes))
+                session.commit()
+            except Exception:
+                if pending:
+                    session.cancel_commit()
+                session.discard_changes()
+                raise
+        return SetResult(dry_run=False, payload=payload, committed=True, detail="Confirmed commit completed.")

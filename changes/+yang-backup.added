@@ -1,1 +1,1 @@
-Added YANG configuration backups for Golden Config `yang` rules over gNMI or NETCONF, normalized with libyang and with secrets masked.
+Added YANG configuration backups for Golden Config YANG rules over gNMI or NETCONF, normalized with libyang and with secrets masked; rule paths outside the catalog bring their modules into the discovered schema.

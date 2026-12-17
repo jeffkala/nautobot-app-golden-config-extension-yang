@@ -1,6 +1,9 @@
 """Device protocol adapters; every device I/O path goes through the `Adapter` protocol."""
 
-from yang_adapters.adapters.base import (
+from yang_adapters.adapters.gnmi import GnmiAdapter
+from yang_adapters.adapters.netconf import NetconfAdapter
+from yang_adapters.adapters.restconf import RestconfAdapter
+from yang_adapters.types import (
     Adapter,
     CanonicalPath,
     Change,
@@ -11,8 +14,6 @@ from yang_adapters.adapters.base import (
     RawResponse,
     SetResult,
 )
-from yang_adapters.adapters.gnmi import GnmiAdapter
-from yang_adapters.adapters.netconf import NetconfAdapter
 
 __all__ = [
     "Adapter",
@@ -23,6 +24,7 @@ __all__ = [
     "Encoding",
     "GnmiAdapter",
     "NetconfAdapter",
+    "RestconfAdapter",
     "ProtocolName",
     "RawResponse",
     "SetResult",

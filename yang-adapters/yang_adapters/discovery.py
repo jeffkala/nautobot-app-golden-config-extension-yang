@@ -4,8 +4,8 @@ import hashlib
 import json
 
 from yang_adapters import xmlsafe
-from yang_adapters.adapters.base import DiscoveredModule, DiscoveredModules
 from yang_adapters.constants import YANG_LIBRARY_NS
+from yang_adapters.types import DiscoveredModule, DiscoveredModules
 
 RUNNING_DATASTORE = "running"
 _NS = {"yl": YANG_LIBRARY_NS}

@@ -158,3 +158,25 @@ class YangPlatformSettingTable(BaseTable):
 
         model = models.YangPlatformSetting
         fields = ("pk", "platform", "default_protocol", "overridden", "actions")
+
+
+class DriftAcceptanceTable(BaseTable):
+    # pylint: disable=R0903
+    """Table for DriftAcceptance."""
+
+    pk = ToggleColumn()
+    config_compliance = tables.Column(linkify=True, verbose_name="Compliance result")
+    device = tables.Column(accessor="config_compliance__device", linkify=True, orderable=False)
+    feature = tables.Column(accessor="config_compliance__rule__feature", orderable=False)
+    accepted_by = tables.Column()
+    expires = tables.DateColumn()
+    status = tables.TemplateColumn(
+        template_name="nautobot_golden_config_extension_yang/inc/drift_status.html", orderable=False
+    )
+    actions = ButtonsColumn(models.DriftAcceptance)
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DriftAcceptance
+        fields = ("pk", "config_compliance", "device", "feature", "accepted_by", "expires", "status", "actions")

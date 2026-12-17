@@ -1,0 +1,17 @@
+{#- Control `snmpv3-only`: SNMP access groups; only SNMPv3 groups are expected. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
+{%- set baseline = config_context.security_baseline | default({}) %}
+{%- set groups = baseline.snmp_v3_groups | default([]) %}
+{%- if groups %}
+srl_nokia-system-snmp:access-group:
+{%- for group in groups %}
+  - name: "{{ group.name }}"
+    security-level: "{{ group.security_level }}"
+    security-entry:
+{%- for entry in group.users %}
+      - name: "{{ entry.name }}"
+        user: "{{ entry.user }}"
+        authentication: {protocol: "{{ entry.auth_protocol }}", password: "<masked>"}
+        privacy: {protocol: "{{ entry.privacy_protocol }}", password: "<masked>"}
+{%- endfor %}
+{%- endfor %}
+{%- endif %}

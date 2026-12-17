@@ -379,3 +379,48 @@ class SchemaSetUpgradeImpactView(ObjectView):
             if binding is not None:
                 context["impact"] = upgrade_impact(instance, target, binding.software_version.platform.network_driver)
         return context
+
+
+class DriftAcceptanceUIViewSet(NautobotUIViewSet):  # pylint: disable=too-many-ancestors
+    """Views for DriftAcceptance (SH-1)."""
+
+    queryset = models.DriftAcceptance.objects.select_related(
+        "config_compliance__device", "config_compliance__rule__feature", "accepted_by"
+    )
+    bulk_update_form_class = forms.DriftAcceptanceBulkEditForm
+    filterset_class = filters.DriftAcceptanceFilterSet
+    filterset_form_class = forms.DriftAcceptanceFilterForm
+    form_class = forms.DriftAcceptanceForm
+    lookup_field = "pk"
+    serializer_class = serializers.DriftAcceptanceSerializer
+    table_class = tables.DriftAcceptanceTable
+
+    def form_save(self, form, **kwargs):
+        """Record the requesting user as the one who accepted the drift."""
+        if form.instance._state.adding:  # pylint: disable=protected-access
+            form.instance.accepted_by = self.request.user
+        return super().form_save(form, **kwargs)
+
+    object_detail_content = ObjectDetailContent(
+        panels=[
+            ObjectFieldsPanel(
+                weight=100,
+                section=SectionChoices.LEFT_HALF,
+                fields=["config_compliance", "accepted_by", "reason", "expires"],
+            ),
+            ObjectTextPanel(
+                weight=200,
+                section=SectionChoices.RIGHT_HALF,
+                label="Accepted Missing Configuration",
+                object_field="accepted_missing",
+                render_as=ObjectTextPanel.RenderOptions.JSON,
+            ),
+            ObjectTextPanel(
+                weight=300,
+                section=SectionChoices.RIGHT_HALF,
+                label="Accepted Extra Configuration",
+                object_field="accepted_extra",
+                render_as=ObjectTextPanel.RenderOptions.JSON,
+            ),
+        ],
+    )

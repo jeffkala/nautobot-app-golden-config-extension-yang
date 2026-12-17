@@ -1,11 +1,15 @@
 """Create fixtures for tests."""
 
+from datetime import timedelta
+
+from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
+from django.utils import timezone
 from nautobot.dcim.models import Device, DeviceType, Location, LocationType, Manufacturer, Platform, SoftwareVersion
 from nautobot.extras.models import Role, Status
 from nautobot.ipam.models import IPAddress, Namespace, Prefix
 from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
-from nautobot_golden_config.models import ComplianceFeature, ComplianceRule
+from nautobot_golden_config.models import ComplianceFeature, ComplianceRule, ConfigCompliance
 from yang_adapters import normalize
 
 from nautobot_golden_config_extension_yang import choices, models
@@ -152,3 +156,27 @@ def create_lab_devices():
         device.save()
         devices[index] = device
     return platform, devices
+
+
+def create_compliance_results():
+    """Six non-compliant JSON results (three lab devices, two features) and three acceptances; returns the results."""
+    platform, devices = create_lab_devices()
+    accepted_by = get_user_model().objects.get_or_create(username="drift-owner")[0]
+    results = []
+    for name in ("banner", "syslog"):
+        feature = ComplianceFeature.objects.create(name=name, slug=name)
+        rule = ComplianceRule.objects.create(
+            feature=feature, platform=platform, config_type=ComplianceRuleConfigTypeChoice.TYPE_JSON
+        )
+        for device in devices.values():
+            results.append(
+                ConfigCompliance.objects.create(device=device, rule=rule, actual={"a": 1}, intended={"a": 2})
+            )
+    for index, result in enumerate(results[:3]):
+        models.DriftAcceptance.objects.create(
+            config_compliance=result,
+            accepted_by=accepted_by,
+            reason=f"Change ticket {index}",
+            expires=timezone.localdate() + timedelta(days=30 + index),
+        )
+    return results

@@ -1,8 +1,8 @@
 import json
 import unittest
 
-from yang_adapters.adapters.base import RawResponse
 from yang_adapters.probe import has_data
+from yang_adapters.types import RawResponse
 
 NETCONF_EMPTY = '<data xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">     </data>'
 NETCONF_SET = (

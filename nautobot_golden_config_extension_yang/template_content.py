@@ -1,5 +1,7 @@
 """Content added to core Nautobot pages."""
 
+from django.urls import reverse
+from django.utils.html import format_html
 from nautobot.apps.ui import DistinctViewTab, TemplateExtension
 
 
@@ -17,4 +19,25 @@ class SoftwareVersionYangTab(TemplateExtension):  # pylint: disable=abstract-met
     ]
 
 
-template_extensions = [SoftwareVersionYangTab]
+class ConfigComplianceAcceptDrift(TemplateExtension):  # pylint: disable=abstract-method
+    """An "Accept Drift" button on non-compliant Golden Config compliance results (SH-1)."""
+
+    model = "nautobot_golden_config.configcompliance"
+
+    def buttons(self):
+        """The button, for non-compliant results and users who may accept drift."""
+        result = self.context["object"]
+        user = self.context["request"].user
+        if result.compliance or not user.has_perm("nautobot_golden_config_extension_yang.add_driftacceptance"):
+            return ""
+        url = reverse("plugins:nautobot_golden_config_extension_yang:driftacceptance_add")
+        return format_html(
+            '<a href="{}?config_compliance={}&return_url={}" class="btn btn-warning">'
+            '<span class="mdi mdi-shield-check-outline" aria-hidden="true"></span> Accept Drift</a>',
+            url,
+            result.pk,
+            self.context["request"].path,
+        )
+
+
+template_extensions = [SoftwareVersionYangTab, ConfigComplianceAcceptDrift]

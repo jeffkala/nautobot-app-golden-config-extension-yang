@@ -1,0 +1,11 @@
+{#- Control `ntp-authentication`: NTP keys; key values are compared as set or not set. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
+{%- set baseline = config_context.security_baseline | default({}) %}
+{%- set keys = (baseline.ntp | default({}))["keys"] | default([]) %}
+{%- if keys %}
+openconfig-system:ntp-keys:
+  ntp-key:
+{%- for key in keys %}
+    - key-id: {{ key.id }}
+      config: {key-id: {{ key.id }}, key-type: "{{ key.type }}", key-value: "<masked>"}
+{%- endfor %}
+{%- endif %}

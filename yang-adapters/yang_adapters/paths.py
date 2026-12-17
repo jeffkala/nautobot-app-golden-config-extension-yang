@@ -11,7 +11,7 @@ changes (for example across an augment). List entries carry keys in brackets:
 from dataclasses import dataclass
 from xml.sax.saxutils import escape, quoteattr  # noqa: S406 -- used only to escape output, never to parse
 
-from yang_adapters.adapters.base import CanonicalPath
+from yang_adapters.types import CanonicalPath
 
 
 class PathError(ValueError):
@@ -76,6 +76,15 @@ def parse(path: CanonicalPath | str) -> tuple[Segment, ...]:
             raise PathError(f"The first node must be module-qualified (`module:node`): {path}")
         segments.append(Segment(module=module, name=name, keys=keys))
     return tuple(segments)
+
+
+def keyless(path: CanonicalPath | str) -> str:
+    """The schema path of `path`: list keys dropped, modules named only where they change (as `PathInfo.path`)."""
+    nodes, module = [], None
+    for segment in parse(path):
+        nodes.append(segment.name if segment.module == module else f"{segment.module}:{segment.name}")
+        module = segment.module
+    return "/".join(nodes)
 
 
 def default_gnmi_origin(path: CanonicalPath | str) -> str | None:

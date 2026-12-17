@@ -4,7 +4,7 @@ import json
 import unittest
 
 from yang_adapters import normalize, paths, schema
-from yang_adapters.adapters.base import RawResponse
+from yang_adapters.types import RawResponse
 
 SYS = """module lab-sys { yang-version 1.1; namespace "urn:lab:sys"; prefix sys;
   revision 2024-01-01;
@@ -184,6 +184,14 @@ class RestconfPathTest(unittest.TestCase):
             for bad in ("/restconf/data/system", "/restconf/data/lab-sys:system/hostname=x"):
                 with self.subTest(bad=bad), self.assertRaises(paths.PathError):
                     normalize.restconf_to_canonical(compiled, bad)
+
+    def test_require_in_schema(self):
+        with schema.compile_modules({"lab-sys": SYS, "lab-log": LOG}, {"lab-sys": [], "lab-log": []}) as compiled:
+            normalize.require_in_schema(compiled, "lab-sys:system/ntp/server[address=192.0.2.1]/prefer")
+            normalize.require_in_schema(compiled, "lab-sys:system/lab-log:logging")
+            for outside in ("lab-other:settings", "lab-sys:system/nope"):
+                with self.subTest(outside=outside), self.assertRaisesRegex(paths.PathError, "not in the schema set"):
+                    normalize.require_in_schema(compiled, outside)
 
 
 OC = """module openconfig-lab { yang-version 1.1; namespace "urn:oc:lab"; prefix oc;
