@@ -105,6 +105,36 @@ class TestYangRuleExtension(ModelTestCases.BaseModelTestCase):
             extension.validated_save()
         self.assertIn("compliance_rule", error.exception.message_dict)
 
+    def test_settings_are_validated(self):
+        platform = SoftwareVersion.objects.first().platform
+        feature = ComplianceFeature.objects.create(name="aaa", slug="aaa")
+        rule = fixtures.yang_rule(feature, platform, "openconfig-system:system/aaa")
+        cases = (
+            ({"canonical_path": "openconfig-system:system/ntp"}, "canonical_path", "is not the rule's path"),
+            ({"canonical_path": "system[x"}, "canonical_path", "Unbalanced"),
+            ({"normalize_options": {"strip": True}}, "normalize_options", "Unknown options: strip"),
+            ({"normalize_options": {"mask_secrets": "yes"}}, "normalize_options", "true or false"),
+            ({"normalize_options": {"secret_leaves": "password"}}, "normalize_options", "list of leaf names"),
+            ({"ignore_paths": "config"}, "ignore_paths", "list of paths"),
+        )
+        for fields, field, message in cases:
+            with self.subTest(fields=fields), self.assertRaises(ValidationError) as error:
+                models.YangRuleExtension(compliance_rule=rule, **fields).validated_save()
+            self.assertIn(message, " ".join(error.exception.message_dict[field]))
+
+    def test_saving_turns_on_custom_compliance(self):
+        platform = SoftwareVersion.objects.first().platform
+        feature = ComplianceFeature.objects.create(name="aaa", slug="aaa")
+        rule = fixtures.yang_rule(feature, platform, "openconfig-system:system/aaa")
+        self.assertFalse(rule.custom_compliance)
+        for canonical_path in ("", "openconfig-system:system/aaa"):
+            with self.subTest(canonical_path=canonical_path):
+                extension = models.YangRuleExtension(compliance_rule=rule, canonical_path=canonical_path)
+                extension.validated_save()
+                rule.refresh_from_db()
+                self.assertTrue(rule.custom_compliance)
+                extension.delete()
+
 
 class TestYangPlatformSetting(ModelTestCases.BaseModelTestCase):
     """Test YangPlatformSetting."""

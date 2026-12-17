@@ -1,0 +1,1 @@
+Added YANG configuration backups for Golden Config `yang` rules over gNMI or NETCONF, normalized with libyang and with secrets masked.

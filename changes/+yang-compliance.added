@@ -1,0 +1,1 @@
+Added normalized compliance for Golden Config `yang` rules: defaults and list order no longer cause non-compliance, and invalid intended data is reported with a readable message.

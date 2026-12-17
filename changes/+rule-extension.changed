@@ -1,0 +1,1 @@
+Changed YANG rule settings to extend Golden Config `yang` rules, with the canonical path now optional.

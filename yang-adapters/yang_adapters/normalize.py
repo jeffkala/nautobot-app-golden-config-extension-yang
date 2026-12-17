@@ -14,12 +14,12 @@ Documents for one path are RESTCONF-shaped (RFC 8040): `{"<module>:<target node>
 import json
 from collections.abc import Iterable, Mapping
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import libyang
 from lxml import etree
 
-from yang_adapters import paths, xmlsafe
+from yang_adapters import messages, paths, xmlsafe
 from yang_adapters.adapters.base import CanonicalPath, RawResponse
 from yang_adapters.schema import CompiledSchema
 
@@ -181,6 +181,16 @@ def normalize_document(
     return extract(normalize_tree(compiled, embed(document, path), strip_defaults=strip_defaults), path)
 
 
+def validate_document(compiled: CompiledSchema, document: Mapping, path: CanonicalPath | str) -> list[str]:
+    """Return readable errors for a RESTCONF-shaped configuration document for `path`; empty means valid.
+
+    Unlike normalization, unknown nodes (a misspelled leaf in a template) and state nodes are errors.
+    """
+    if not document:
+        return []
+    return [messages.describe(error, compiled) for error in compiled.validate(embed(document, path))]
+
+
 def response_tree(compiled: CompiledSchema, response: RawResponse, requested: Iterable[CanonicalPath | str]) -> dict:
     """Turn a `get_config` reply (NETCONF XML or gNMI JSON) into one RFC 7951 tree, without state, defaults kept.
 
@@ -192,13 +202,94 @@ def response_tree(compiled: CompiledSchema, response: RawResponse, requested: It
     return normalize_tree(compiled, _gnmi_tree(json.loads(response.data), requested), strip_defaults=False)
 
 
+# Leaf names treated as secrets by default: devices return them hashed or not at all, so only whether they are
+# set is compared (SPEC section 8).
+DEFAULT_SECRET_LEAVES = frozenset(
+    {
+        "password",
+        "password-hashed",
+        "secret",
+        "secret-key",
+        "auth-password",
+        "admin-password",
+        "key-value",
+        "private-key",
+    }
+)
+MASKED_VALUE = "<masked>"
+
+
+def _bare(member: str) -> str:
+    return member.rpartition(":")[2]
+
+
+def mask_secrets(document: Any, names: Iterable[str] = DEFAULT_SECRET_LEAVES) -> Any:
+    """Replace the value of every leaf named in `names` (module prefix ignored) with `MASKED_VALUE`.
+
+    Works on normalized documents, so the placeholder never has to satisfy the leaf's type.
+    """
+    names = frozenset(names)
+    if isinstance(document, dict):
+        return {
+            key: MASKED_VALUE
+            if _bare(key) in names and not isinstance(value, (dict, list))
+            else mask_secrets(value, names)
+            for key, value in document.items()
+        }
+    if isinstance(document, list):
+        return [mask_secrets(item, names) for item in document]
+    return document
+
+
+def drop_paths(document: Mapping, relative_paths: Iterable[str]) -> dict:
+    """Remove nodes from a RESTCONF-shaped document; paths are relative to its top-level node.
+
+    `server/iburst` removes `iburst` from every `server` entry. Module prefixes and list keys in the paths are
+    ignored, so a path applies to every entry of a list.
+    """
+
+    def remove(node: Any, names: list[str]) -> Any:
+        if isinstance(node, list):
+            return [remove(item, names) for item in node]
+        if not isinstance(node, dict) or not names:
+            return node
+        head, rest = names[0], names[1:]
+        result = {}
+        for key, value in node.items():
+            if _bare(key) != head:
+                result[key] = value
+            elif rest:
+                result[key] = remove(value, rest)
+        return result
+
+    result = dict(document)
+    for relative in relative_paths:
+        names = [_bare(part.split("[", 1)[0]) for part in relative.strip("/").split("/") if part]
+        if names:
+            result = {key: remove(value, names) for key, value in result.items()}
+    return result
+
+
+def canonical_to_restconf(path: CanonicalPath | str, root: str = "/restconf/data") -> str:
+    """Return the RESTCONF path for a canonical path: `mod:a/list[k=v]` becomes `<root>/mod:a/list=v`."""
+    segments, module = [], None
+    for segment in paths.parse(path):
+        node = _member(segment, module)
+        module = segment.module
+        if segment.keys:
+            node += "=" + ",".join(quote(value, safe="") for _, value in segment.keys)
+        segments.append(node)
+    return f"{root.rstrip('/')}/" + "/".join(segments)
+
+
 def restconf_to_canonical(compiled: CompiledSchema, path: str) -> str:
     """Translate a RESTCONF path (`/restconf/data/mod:a/list=k1,k2`) to a canonical path.
 
     Segments before the first module-qualified one are the server's root. Key names come from the schema.
 
     Raises:
-        paths.PathError: When there is no module-qualified segment, or a keyed node is not a list in the schema.
+        paths.PathError: When there is no module-qualified segment, or a keyed node is not a list in the schema
+            or not in it at all.
     """
     segments = path.strip("/").split("/")
     start = next((i for i, seg in enumerate(segments) if ":" in seg.split("=", 1)[0]), None)
@@ -212,12 +303,20 @@ def restconf_to_canonical(compiled: CompiledSchema, path: str) -> str:
         if not sep:
             canonical.append(node)
             continue
-        found = list(compiled.context.find_path("/" + "/".join(schema_path)))
-        if not found or not isinstance(found[0], libyang.SList):
-            raise paths.PathError(f"`{node}` is not a list in the schema: {path}")
-        keys = [key.name() for key in found[0].keys()]
+        keys = _list_keys(compiled, "/" + "/".join(schema_path), path)
         key_values = [unquote(value) for value in values.split(",")]
         if len(keys) != len(key_values):
             raise paths.PathError(f"`{node}` has keys {keys}, got {len(key_values)} value(s): {path}")
         canonical.append(node + "".join(f"[{key}={value}]" for key, value in zip(keys, key_values)))
     return "/".join(canonical)
+
+
+def _list_keys(compiled: CompiledSchema, schema_path: str, path: str) -> list[str]:
+    """The key names of the list at `schema_path`; `path` is the RESTCONF path, for the error message."""
+    try:
+        found = list(compiled.context.find_path(schema_path))
+    except libyang.LibyangError as error:
+        raise paths.PathError(f"`{schema_path}` is not in the schema: {path}") from error
+    if not found or not isinstance(found[0], libyang.SList):
+        raise paths.PathError(f"`{schema_path}` is not a list in the schema: {path}")
+    return [key.name() for key in found[0].keys()]

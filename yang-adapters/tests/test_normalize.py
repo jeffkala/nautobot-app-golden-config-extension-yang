@@ -206,3 +206,45 @@ class GnmiOriginTest(unittest.TestCase):
         self.assertEqual(
             tree, {"lab-sys:system": {"hostname": "leaf1"}, "openconfig-lab:system": {"banner": "authorized"}}
         )
+
+
+class DocumentOptionsTest(unittest.TestCase):
+    def test_mask_secrets_compares_presence_only(self):
+        backup = {"lab-sys:users": {"user": [{"name": "admin", "password": "$6$abc"}, {"name": "ops"}]}}
+        intended = {"lab-sys:users": {"user": [{"name": "admin", "password": "plain"}, {"name": "ops"}]}}
+        self.assertEqual(normalize.mask_secrets(backup), normalize.mask_secrets(intended))
+        self.assertEqual(normalize.mask_secrets(backup)["lab-sys:users"]["user"][0]["password"], "<masked>")
+        self.assertNotIn("password", normalize.mask_secrets(backup)["lab-sys:users"]["user"][1])
+
+    def test_mask_secrets_with_custom_names(self):
+        self.assertEqual(
+            normalize.mask_secrets({"m:a": {"token": "x", "password": "y"}}, ["token"]),
+            {"m:a": {"token": "<masked>", "password": "y"}},
+        )
+
+    def test_drop_paths(self):
+        document = {"lab-sys:ntp": {"enabled": True, "server": [{"address": "a", "iburst": True}, {"address": "b"}]}}
+        cases = (
+            (["server/iburst"], {"lab-sys:ntp": {"enabled": True, "server": [{"address": "a"}, {"address": "b"}]}}),
+            (["enabled", "server"], {"lab-sys:ntp": {}}),
+            (
+                ["lab-sys:server[address=a]/iburst"],
+                {"lab-sys:ntp": {"enabled": True, "server": [{"address": "a"}, {"address": "b"}]}},
+            ),
+            ([], document),
+        )
+        for relative_paths, expected in cases:
+            with self.subTest(relative_paths=relative_paths):
+                self.assertEqual(normalize.drop_paths(document, relative_paths), expected)
+
+    def test_canonical_to_restconf_round_trips(self):
+        with schema.compile_modules({"lab-sys": SYS, "lab-log": LOG}, {"lab-sys": [], "lab-log": []}) as compiled:
+            for canonical in (
+                "lab-sys:system/ntp",
+                "lab-sys:system/lab-log:logging/buffer[name=messages]",
+                "lab-sys:system/ntp/server[address=2001:db8::1]",
+            ):
+                with self.subTest(canonical=canonical):
+                    restconf = normalize.canonical_to_restconf(canonical)
+                    self.assertTrue(restconf.startswith("/restconf/data/lab-sys:system"))
+                    self.assertEqual(normalize.restconf_to_canonical(compiled, restconf), canonical)

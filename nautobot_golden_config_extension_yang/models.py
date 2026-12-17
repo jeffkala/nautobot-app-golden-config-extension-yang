@@ -1,5 +1,7 @@
 """Models for Golden Config – YANG Extension."""
 
+from urllib.parse import unquote
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -7,6 +9,8 @@ from django.utils import timezone
 from nautobot.apps.constants import CHARFIELD_MAX_LENGTH
 from nautobot.apps.models import OrganizationalModel, PrimaryModel, extras_features
 from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
+from yang_adapters import normalize
+from yang_adapters.paths import PathError
 
 from nautobot_golden_config_extension_yang.choices import (
     AdoptionStatusChoices,
@@ -241,21 +245,31 @@ class TrackedPath(OrganizationalModel):  # pylint: disable=too-many-ancestors
 
 @extras_features("custom_links", "custom_validators", "export_templates", "graphql", "webhooks")
 class YangRuleExtension(PrimaryModel):  # pylint: disable=too-many-ancestors
-    """YANG settings for a Golden Config JSON compliance rule (ADR-0004)."""
+    """YANG settings for a Golden Config `yang` compliance rule (ADR-0004, ADR-0030)."""
 
     # The extension has no meaning without its Golden Config rule.
     compliance_rule = models.OneToOneField(
         to="nautobot_golden_config.ComplianceRule", on_delete=models.CASCADE, related_name="yang_extension"
     )
-    canonical_path = models.CharField(max_length=PATH_MAX_LENGTH)
+    canonical_path = models.CharField(
+        max_length=PATH_MAX_LENGTH,
+        blank=True,
+        help_text="The rule's path in canonical form. Empty derives it from the rule's Config to Match.",
+    )
     protocol = models.CharField(
         max_length=20, choices=ProtocolChoices, blank=True, help_text="Empty uses the platform default."
     )
     gnmi_origin = models.CharField(
         max_length=CHARFIELD_MAX_LENGTH, blank=True, verbose_name="gNMI origin", help_text="Empty derives it."
     )
-    ignore_paths = models.JSONField(default=list, blank=True)
-    normalize_options = models.JSONField(default=dict, blank=True)
+    ignore_paths = models.JSONField(
+        default=list, blank=True, help_text="Paths below the rule's node to leave out of the comparison."
+    )
+    normalize_options = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="`strip_defaults` and `mask_secrets` (true or false), and `secret_leaves` (a list of leaf names).",
+    )
 
     natural_key_field_names = ["compliance_rule"]
 
@@ -270,10 +284,59 @@ class YangRuleExtension(PrimaryModel):  # pylint: disable=too-many-ancestors
         return f"{self.compliance_rule}: {self.canonical_path}"
 
     def clean(self):
-        """YANG rules extend JSON compliance rules only."""
+        """The rule is a `yang` rule, the canonical path is its path, and the options are known ones."""
         super().clean()
-        if self.compliance_rule_id and self.compliance_rule.config_type != ComplianceRuleConfigTypeChoice.TYPE_JSON:
-            raise ValidationError({"compliance_rule": "YANG rules extend compliance rules with config type JSON."})
+        errors = {}
+        if self.compliance_rule_id:
+            if self.compliance_rule.config_type != ComplianceRuleConfigTypeChoice.TYPE_YANG:
+                errors["compliance_rule"] = "YANG settings extend compliance rules with config type YANG."
+            elif self.canonical_path:
+                try:
+                    expected = restconf_tail(normalize.canonical_to_restconf(self.canonical_path))
+                except PathError as error:
+                    errors["canonical_path"] = str(error)
+                else:
+                    if expected != restconf_tail(self.compliance_rule.match_config):
+                        errors["canonical_path"] = (
+                            f"`{self.canonical_path}` is not the rule's path "
+                            f"`{self.compliance_rule.match_config.strip()}`."
+                        )
+        errors.update(_normalize_option_errors(self.normalize_options))
+        if not isinstance(self.ignore_paths, list) or not all(isinstance(p, str) for p in self.ignore_paths):
+            errors["ignore_paths"] = "Give a list of paths."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        """Save, and turn on custom compliance for the rule so its comparison is normalized."""
+        super().save(*args, **kwargs)
+        rule = self.compliance_rule
+        if not rule.custom_compliance:
+            rule.custom_compliance = True
+            rule.validated_save()
+
+
+def restconf_tail(path: str) -> str:
+    """A RESTCONF path from its first `module:node` segment, percent-decoded, so roots and encodings compare equal."""
+    segments = path.strip().strip("/").split("/")
+    start = next((i for i, segment in enumerate(segments) if ":" in segment.split("=", 1)[0]), len(segments))
+    return unquote("/".join(segments[start:]))
+
+
+def _normalize_option_errors(options) -> dict:
+    """Validate `YangRuleExtension.normalize_options` against the keys and types backups and compliance use."""
+    if not isinstance(options, dict):
+        return {"normalize_options": "Give an object of options."}
+    unknown = sorted(set(options) - {"strip_defaults", "mask_secrets", "secret_leaves"})
+    if unknown:
+        return {"normalize_options": f"Unknown options: {', '.join(unknown)}."}
+    for key in ("strip_defaults", "mask_secrets"):
+        if key in options and not isinstance(options[key], bool):
+            return {"normalize_options": f"`{key}` must be true or false."}
+    leaves = options.get("secret_leaves", [])
+    if not isinstance(leaves, list) or not all(isinstance(leaf, str) for leaf in leaves):
+        return {"normalize_options": "`secret_leaves` must be a list of leaf names."}
+    return {}
 
 
 @extras_features("custom_links", "custom_validators", "export_templates", "graphql", "webhooks")

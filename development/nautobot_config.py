@@ -135,6 +135,10 @@ PLUGINS_CONFIG = {
             "runner": {"plugin": "threaded", "options": {"num_workers": 20}},
         },
     },
-    "nautobot_golden_config": {},
+    "nautobot_golden_config": {
+        # YANG rules (ADR-0030): SR Linux backs up YANG paths through this app, and compliance normalizes them.
+        "custom_dispatcher": {"nokia_srl": "nautobot_golden_config_extension_yang.dispatcher.NokiaSrlYang"},
+        "get_custom_compliance": "nautobot_golden_config_extension_yang.compliance.get_custom_compliance",
+    },
     "nautobot_golden_config_extension_yang": {},
 }

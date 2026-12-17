@@ -7,7 +7,7 @@ from yang_adapters import schema
 
 from nautobot_golden_config_extension_yang.catalog import CatalogEntry, catalog_entries
 from nautobot_golden_config_extension_yang.choices import AdoptionStatusChoices
-from nautobot_golden_config_extension_yang.models import SchemaSet, YangRuleExtension
+from nautobot_golden_config_extension_yang.models import SchemaSet, YangRuleExtension, restconf_tail
 from nautobot_golden_config_extension_yang.schema_index import schema_index
 
 
@@ -77,6 +77,21 @@ def _module_differences(source: SchemaSet, target: SchemaSet) -> tuple[dict[str,
     return new_deviations, conflicting
 
 
+def _affected_rules(source: SchemaSet, changed_paths: list[str]) -> list[YangRuleExtension]:
+    """Rules on the source's platforms whose path is above or below a changed path."""
+    platforms = source.bindings.values_list("software_version__platform", flat=True)
+    rules = YangRuleExtension.objects.filter(compliance_rule__platform__in=platforms).select_related(
+        "compliance_rule__feature", "compliance_rule__platform"
+    )
+    affected = []
+    for rule in rules:
+        # Without a stored canonical path, the rule's RESTCONF path below the root is the same path for keyless nodes.
+        rule_path = rule.canonical_path or restconf_tail(rule.compliance_rule.match_config)
+        if any(_under(path, rule_path) or _under(rule_path, path) for path in changed_paths):
+            affected.append(rule)
+    return affected
+
+
 def upgrade_impact(source: SchemaSet, target: SchemaSet, network_driver: str) -> UpgradeImpact:
     """Compare the catalog's paths, deviations and module sources of two SchemaSets."""
     entries = catalog_entries(network_driver)
@@ -87,17 +102,6 @@ def upgrade_impact(source: SchemaSet, target: SchemaSet, network_driver: str) ->
 
     new_deviations, conflicting = _module_differences(source, target)
 
-    changed_paths = [change.path for change in changes]
-    platforms = source.bindings.values_list("software_version__platform", flat=True)
-    rules = YangRuleExtension.objects.filter(compliance_rule__platform__in=platforms).select_related(
-        "compliance_rule__feature", "compliance_rule__platform"
-    )
-    affected = [
-        rule
-        for rule in rules
-        if any(_under(path, rule.canonical_path) or _under(rule.canonical_path, path) for path in changed_paths)
-    ]
-
     return UpgradeImpact(
         source=source,
         target=target,
@@ -105,7 +109,7 @@ def upgrade_impact(source: SchemaSet, target: SchemaSet, network_driver: str) ->
         new_deviations=new_deviations,
         conflicting_modules=conflicting,
         needs_review=list(target.adoptions.filter(status=AdoptionStatusChoices.NEEDS_REVIEW).select_related("module")),
-        affected_rules=affected,
+        affected_rules=_affected_rules(source, [change.path for change in changes]),
         devices_on_source=Device.objects.filter(
             software_version__in=source.bindings.values_list("software_version", flat=True)
         ).count(),

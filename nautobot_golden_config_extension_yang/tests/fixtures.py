@@ -6,6 +6,7 @@ from nautobot.extras.models import Role, Status
 from nautobot.ipam.models import IPAddress, Namespace, Prefix
 from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
 from nautobot_golden_config.models import ComplianceFeature, ComplianceRule
+from yang_adapters import normalize
 
 from nautobot_golden_config_extension_yang import choices, models
 
@@ -19,12 +20,23 @@ def create_platforms():
         status.content_types.add(ContentType.objects.get_for_model(SoftwareVersion))
     feature, _ = ComplianceFeature.objects.get_or_create(name="ntp", slug="ntp")
     DeviceType.objects.get_or_create(manufacturer=manufacturer, model="7220 IXR-D2L")
-    for name, version in (("nokia_srl", "26.7.2"), ("nokia_srl_old", "25.10.5"), ("nokia_srl_lab", "25.3.1")):
+    for index, (name, version) in enumerate(
+        (("nokia_srl", "26.7.2"), ("nokia_srl_old", "25.10.5"), ("nokia_srl_lab", "25.3.1"))
+    ):
         platform = Platform.objects.create(name=name, manufacturer=manufacturer)
         SoftwareVersion.objects.create(platform=platform, version=version, status=status)
-        ComplianceRule.objects.create(
-            feature=feature, platform=platform, config_type=ComplianceRuleConfigTypeChoice.TYPE_JSON
-        )
+        yang_rule(feature, platform, f"openconfig-system:system/ntp/servers{index}")
+
+
+def yang_rule(feature, platform, canonical_path, **kwargs):
+    """A Golden Config `yang` compliance rule for `canonical_path`."""
+    return ComplianceRule.objects.create(
+        feature=feature,
+        platform=platform,
+        config_type=ComplianceRuleConfigTypeChoice.TYPE_YANG,
+        match_config=normalize.canonical_to_restconf(canonical_path),
+        **kwargs,
+    )
 
 
 def create_modules():
@@ -79,9 +91,9 @@ def create_all():
         models.YangPlatformSetting.objects.create(
             platform=version.platform, default_protocol=choices.ProtocolChoices.GNMI, overridden=index == 0
         )
-    for index, rule in enumerate(ComplianceRule.objects.all()):
+    for rule in ComplianceRule.objects.all():
         models.YangRuleExtension.objects.create(
-            compliance_rule=rule, canonical_path=f"openconfig-system:system/ntp/servers{index}"
+            compliance_rule=rule, canonical_path=rule.match_config.removeprefix("/restconf/data/")
         )
 
 

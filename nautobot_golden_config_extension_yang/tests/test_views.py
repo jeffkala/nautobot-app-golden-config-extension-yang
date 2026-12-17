@@ -2,8 +2,7 @@
 
 from nautobot.apps.testing import ViewTestCases
 from nautobot.dcim.models import Manufacturer, Platform, SoftwareVersion
-from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
-from nautobot_golden_config.models import ComplianceFeature, ComplianceRule
+from nautobot_golden_config.models import ComplianceFeature
 
 from nautobot_golden_config_extension_yang import choices, models
 from nautobot_golden_config_extension_yang.tests import fixtures
@@ -100,9 +99,7 @@ class YangRuleExtensionViewTest(ViewTestCases.PrimaryObjectViewTestCase):  # pyl
     def setUpTestData(cls):
         fixtures.create_all()
         feature = ComplianceFeature.objects.create(name="logging", slug="logging")
-        rule = ComplianceRule.objects.create(
-            feature=feature, platform=Platform.objects.first(), config_type=ComplianceRuleConfigTypeChoice.TYPE_JSON
-        )
+        rule = fixtures.yang_rule(feature, Platform.objects.first(), "openconfig-system:system/logging/remote-servers")
         cls.form_data = {
             "compliance_rule": rule.pk,
             "canonical_path": "openconfig-system:system/logging/remote-servers",

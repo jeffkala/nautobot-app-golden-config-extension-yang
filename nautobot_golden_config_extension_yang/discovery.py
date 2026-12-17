@@ -53,12 +53,12 @@ def device_credentials(device: Device) -> tuple[str, str]:
     return username, password
 
 
-def open_adapter(device: Device, protocol: str):
-    """Return a read-only adapter for `device` over `protocol`."""
+def open_adapter(device: Device, protocol: str, gnmi_origin: str | None = None):
+    """Return a read-only adapter for `device` over `protocol`; `gnmi_origin` overrides the per-path default."""
     host = str((device.primary_ip4 or device.primary_ip6).host)
     username, password = device_credentials(device)
     if protocol == ProtocolChoices.GNMI:
-        return GnmiAdapter(host, username, password)
+        return GnmiAdapter(host, username, password, origin=gnmi_origin)
     if protocol == ProtocolChoices.NETCONF:
         return NetconfAdapter(host, username, password)
     raise ValueError(f"No adapter for protocol {protocol}.")

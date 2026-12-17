@@ -416,3 +416,18 @@ In-scope modules are those named in catalog paths, plus their deviation modules 
 - GC's own `yang` extra and `yang_models_path` validation are not used: validation uses the SchemaSet bound to the device's software version.
 
 **Consequences:** Q1 and Q2 are answered by GC: backups and intended documents live in GC's Git repositories, one file per rule path, and mixed platforms work. Until #1185 is released, installing this app needs the GC branch. Remediation for `yang` rules stays out of scope, as in #1185.
+
+## ADR-0031: YANG backups and compliance through GC's dispatcher and custom compliance hooks
+**Status:** Accepted
+
+**Context:** ADR-0030 leaves three things to this app for GC `yang` rules: reading each rule path from the device, normalizing it, and comparing it with the intended snippet. GC calls `get_yang_config(task, logger, obj, paths)` on the platform's `custom_dispatcher` class and writes one file per path, and it calls the `get_custom_compliance` function for rules with `custom_compliance` set. The custom function receives every rule type a platform has, not only `yang`.
+
+**Decision:**
+
+- `NokiaSrlYang` extends nornir-nautobot's `NetmikoDefault` (CLI backups keep working) with `get_yang_config`. Paths are grouped by protocol and gNMI origin, one `get_config` per group, against the SchemaSet bound to the device's software version. A group that fails records its paths in `failed`; the call raises only when no path could be read.
+- Backups are normalized (state dropped, lists sorted, defaults stripped unless a rule says otherwise) and secret leaves are masked to `<masked>` before GC writes them, so password hashes never reach the backup repository. Compliance applies the same masking to intended, so a secret compares as set or not set.
+- `get_custom_compliance` handles `yang` rules: it validates intended against the SchemaSet with readable messages (non-compliant with the messages in `missing` when invalid), normalizes it, applies the rule's masking and ignored paths to both sides, and reuses GC's `yang` comparison. Other rule types go to GC's own function for their type.
+- `YangRuleExtension` is optional per rule and now extends `yang` rules. `canonical_path` may be empty (derived from `match_config` with the schema); when set it must be the same path. Saving an extension turns on `custom_compliance` for the rule.
+- Compiled SchemaSets are cached per process by SchemaSet and fingerprint, with a lock per entry because a libyang context is not thread-safe and Nornir runs devices in threads.
+
+**Consequences:** A deployment sets two GC settings (`custom_dispatcher` for `nokia_srl` and `get_custom_compliance`); the getting-started guide shows both. Every `yang` rule needs `custom_compliance` on so normalization applies; rules created through this app's authoring flow get it automatically.
