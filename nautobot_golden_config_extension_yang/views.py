@@ -288,10 +288,18 @@ class SoftwareVersionYangView(ObjectView):
         if context["module_search"]:
             adoptions = adoptions.filter(module__name__icontains=context["module_search"])
         table = tables.ModuleAdoptionTable(adoptions, user=request.user, exclude=["schema_set"])
+        context["can_change_adoptions"] = request.user.has_perm(
+            "nautobot_golden_config_extension_yang.change_moduleadoption"
+        )
+        if context["can_change_adoptions"]:
+            # The selection checkboxes feed the Adopt/Ignore buttons; Nautobot hides this column by default.
+            table.columns.show("pk")
         paginate = {"paginator_class": EnhancedPaginator, "per_page": get_paginate_count(request)}
         RequestConfig(request, paginate).configure(table)
         context["adoption_table"] = table
-        context["adoption_statuses"] = choices.AdoptionStatusChoices
+        # Plain values: a template calls a ChoiceSet class, so its attributes would render empty.
+        context["adopt_status"] = choices.AdoptionStatusChoices.ADOPTED
+        context["ignore_status"] = choices.AdoptionStatusChoices.IGNORED
 
         adopted = list(
             selected.adoptions.filter(status=choices.AdoptionStatusChoices.ADOPTED).values_list(

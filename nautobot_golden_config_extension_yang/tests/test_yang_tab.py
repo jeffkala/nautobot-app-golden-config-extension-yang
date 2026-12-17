@@ -76,6 +76,16 @@ class YangTabTest(TestCase):
         self.assertIn("lab-sys", content)
         self.assertIn("Adopt modules to browse their paths", content)
 
+    def test_tab_offers_selection_only_to_users_who_can_change_adoptions(self, _entries):
+        for can_change in (False, True):
+            with self.subTest(can_change=can_change):
+                if can_change:
+                    self.add_permissions("nautobot_golden_config_extension_yang.change_moduleadoption")
+                content = self.tab().content.decode()
+                self.assertEqual('name="pk"' in content, can_change)
+                self.assertEqual('name="status" value="adopted"' in content, can_change)
+                self.assertEqual('name="status" value="ignored"' in content, can_change)
+
     def test_tab_is_linked_from_the_software_version(self, _entries):
         response = self.client.get(self.old_version.get_absolute_url())
         self.assertIn(
