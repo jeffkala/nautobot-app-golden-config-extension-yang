@@ -57,6 +57,16 @@ class ModuleAdoptionSerializer(NautobotModelSerializer):  # pylint: disable=too-
         model = models.ModuleAdoption
         fields = "__all__"
 
+    def create(self, validated_data):
+        """Record the requesting user as the one who set the status."""
+        return super().create({**validated_data, "adopted_by": self.context["request"].user})
+
+    def update(self, instance, validated_data):
+        """Record the requesting user when the status changes."""
+        if validated_data.get("status", instance.status) != instance.status:
+            validated_data = {**validated_data, "adopted_by": self.context["request"].user}
+        return super().update(instance, validated_data)
+
 
 class TrackedPathSerializer(NautobotModelSerializer):  # pylint: disable=too-many-ancestors
     """TrackedPath serializer."""

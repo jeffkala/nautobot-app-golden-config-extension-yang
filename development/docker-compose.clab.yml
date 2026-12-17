@@ -27,14 +27,10 @@ services:
     networks:
       - "default"
       - "lab_mgmt"
-    environment:
-      GC_EXTENSION_YANG_LAB: "1"
   worker:
     networks:
       - "default"
       - "lab_mgmt"
-    environment:
-      GC_EXTENSION_YANG_LAB: "1"
   containerlab:
     profiles: ["lab"]
     image: "ghcr.io/srl-labs/clab:0.83.0"

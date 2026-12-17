@@ -11,7 +11,7 @@ An acceptance covers the drift exactly as it was when accepted. Its status is co
 
 The **Drift Report** (**Golden Config > YANG > Drift Report**) counts compliant results, accepted drift and unaccepted drift separately.
 
-- `config_compliance` (Config Compliance): The Golden Config result. It must be non-compliant when the acceptance is created.
+- `config_compliance` (Config Compliance): The Golden Config result. It must be non-compliant when the acceptance is created, and it cannot change afterwards: the accepted drift belongs to that result.
 - `accepted_by` (User): The user who created the acceptance. Set automatically.
 - `reason` (text): Why the drift is accepted, for example a change ticket or a risk decision.
 - `expires` (date): The last day the acceptance covers. Must be after today when created.

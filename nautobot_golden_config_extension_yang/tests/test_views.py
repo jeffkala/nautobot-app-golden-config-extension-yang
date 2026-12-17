@@ -87,7 +87,24 @@ class ModuleAdoptionViewTest(ViewTestCases.OrganizationalObjectViewTestCase):  #
             "note": "Used for NTP rules.",
         }
         cls.update_data = cls.form_data
-        cls.bulk_edit_data = {"status": choices.AdoptionStatusChoices.IGNORED}
+        cls.bulk_edit_data = {"note": "Reviewed by the platform team."}
+
+    def test_edit_that_changes_the_status_records_the_user(self):
+        self.add_permissions(
+            "nautobot_golden_config_extension_yang.change_moduleadoption",
+            "nautobot_golden_config_extension_yang.view_schemaset",
+            "nautobot_golden_config_extension_yang.view_yangmodule",
+        )
+        adoption = models.ModuleAdoption.objects.filter(status=choices.AdoptionStatusChoices.DISCOVERED).first()
+        data = {
+            "schema_set": adoption.schema_set.pk,
+            "module": adoption.module.pk,
+            "status": choices.AdoptionStatusChoices.ADOPTED,
+        }
+        response = self.client.post(self._get_url("edit", adoption), data)
+        self.assertHttpStatus(response, 302)
+        adoption.refresh_from_db()
+        self.assertEqual(adoption.adopted_by, self.user)
 
 
 class YangRuleExtensionViewTest(ViewTestCases.PrimaryObjectViewTestCase):  # pylint: disable=too-many-ancestors

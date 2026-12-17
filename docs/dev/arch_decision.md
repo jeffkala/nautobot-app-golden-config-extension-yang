@@ -225,7 +225,7 @@ Both SR Linux tags publish `linux/amd64` and `linux/arm64` images, so the lab ru
 - Seeding runs `development/lab_seed.py` as a script in the Nautobot container (it calls `nautobot.setup()` first). Piping it into `nbshell`, as the template does for `development/app_config_schema.py`, breaks on blank lines inside functions because the shell reads line by line. Lab-only code stays out of the installable app package.
 - Nodes keep containerlab's default SR Linux credentials. Nautobot reads them through a Secrets Group backed by the environment variables `NAUTOBOT_YANG_LAB_USERNAME` and `NAUTOBOT_YANG_LAB_PASSWORD` from `development/creds.env`.
 - The containerlab service does not mount the host `/etc/hosts`; the lab uses fixed IPs instead of host-file names.
-- The compose add-on sets `GC_EXTENSION_YANG_LAB=1` in the Nautobot containers, so lab tests run whenever the lab network is attached.
+- The compose add-on sets `GC_EXTENSION_YANG_LAB=1` in the Nautobot containers, so lab tests run whenever the lab network is attached. Superseded by ADR-0040.
 
 **Consequences:** `invoke lab-up` is one command. It was verified on Docker Desktop for Mac (LinuxKit `7.0.14`) up to the point where the nodes boot. containerlab deployed from its container, the named network and static IPs worked, and the seed and `lab-down` ran end to end. SR Linux's management network-instance then fails on that kernel (`net_inst_mgr`: veth `File exists`), and a standalone SR Linux container fails the same way. On a Linux Docker host (Ubuntu 22.04, kernel 5.15, x86_64), `invoke lab-up` and `invoke integration-tests` pass end to end, with both nodes answering on gNMI and NETCONF. `lab-up` waits for Nautobot's first-start migrations before seeding. Anyone who adds the add-on to `compose_files` permanently also runs the lab tests in `invoke unittest`; that is intended, since the lab is then attached.
 
@@ -363,7 +363,7 @@ In-scope modules are those named in catalog paths, plus their deviation modules 
 - `SchemaSet` gains `compile_status = pending` (before the compile runs) and `missing_imports`, a list of module names.
 - `SchemaSet.fingerprint` hashes the module set (SPEC 5's fingerprint, stored as `inventory_fingerprint`) together with the SHA-256 of each in-scope source. With SPEC 5's fingerprint alone, a new version advertising the same names and revisions reused the old version's SchemaSet without fetching anything, so a source changed under an unchanged revision went unseen (MH-7). Discovery skips the fetch only when the version is already bound to a set with the same inventory fingerprint.
 - `TrackedPath` gains `leaf_type`, used by the upgrade impact report to flag type changes.
-- `ModuleAdoption.review_detail` holds the path diff recorded for `needs_review`. `adopted_by`, `adopted_at` and `review_detail` are not editable: the view sets `adopted_by` when the status changes, and the model stamps `adopted_at`.
+- `ModuleAdoption.review_detail` holds the path diff recorded for `needs_review`. `adopted_by`, `adopted_at` and `review_detail` are not editable: the edit view and the API serializer set `adopted_by` when the status changes, and the model stamps `adopted_at`. Bulk edit cannot set `adopted_by`, so it does not offer the status.
 - `SchemaBinding` uniqueness with an empty `device_type` is enforced in `clean()`, because the database treats NULLs as distinct.
 - `YangModule`, `SchemaSet`, `SchemaMember` and `TrackedPath` are written by discovery. Their UI and API offer read and delete only.
 - On delete: members, adoptions and tracked paths go with their SchemaSet; bindings go with their SoftwareVersion or DeviceType; `discovered_from` and `adopted_by` are cleared. Modules and SchemaSets in use are protected.
@@ -538,3 +538,13 @@ Path suggestions (Q5) are the CLI-to-Path Finder's ranking (ADR-0034): relevance
 - `probe.has_data` reads the wrapped NETCONF replies and RESTCONF's document list.
 
 **Consequences:** A NETCONF backup costs one RPC per rule path on an open session, which is small next to the SSH session setup. Replies with list entries spread over several paths merge correctly for every protocol; `tests/test_normalize.py` checks the same configuration as per-path replies in all three encodings.
+
+## ADR-0040: Lab tests run only from `invoke integration-tests`
+
+**Status:** Accepted. Supersedes the `GC_EXTENSION_YANG_LAB` bullet of ADR-0018.
+
+**Context:** ADR-0018 set `GC_EXTENSION_YANG_LAB=1` on the Nautobot and worker containers whenever the containerlab compose add-on is in `compose_files`. With the lab up, `invoke unittest` then also ran the lab suites, which change srl2 (under a checkpoint). That breaks the guardrail that lab tests stay out of the default unit run, and it surprised the review run: a unit run pushed to srl2.
+
+**Decision:** The compose add-on only attaches the containers to the lab network. `invoke integration-tests` passes `GC_EXTENSION_YANG_LAB=1` for its own runs (the app's `tests/integration` and the library's integration tests) with `docker compose exec --env`.
+
+**Consequences:** `invoke unittest` never touches the lab, with or without the add-on. Running a lab test on its own needs the flag on the command, for example `docker compose exec --env GC_EXTENSION_YANG_LAB=1 nautobot nautobot-server test <label>`.

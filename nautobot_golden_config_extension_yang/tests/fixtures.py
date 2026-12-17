@@ -33,7 +33,8 @@ def create_platforms():
 
 
 def yang_rule(feature, platform, canonical_path, **kwargs):
-    """A Golden Config `yang` compliance rule for `canonical_path`."""
+    """A Golden Config `yang` compliance rule for `canonical_path`, with custom compliance on unless overridden."""
+    kwargs.setdefault("custom_compliance", True)
     return ComplianceRule.objects.create(
         feature=feature,
         platform=platform,
@@ -113,14 +114,17 @@ def create_spares():
 
 
 def unused_adoption_pairs():
-    """`(schema_set, module)` pairs that have no adoption yet."""
+    """`(schema_set, module)` pairs that have no adoption yet; each module is made a member, as adoptions require."""
     taken = set(models.ModuleAdoption.objects.values_list("schema_set", "module"))
-    return [
+    pairs = [
         (schema_set, module)
         for schema_set in models.SchemaSet.objects.order_by("fingerprint")
         for module in models.YangModule.objects.order_by("name", "sha256")
         if (schema_set.pk, module.pk) not in taken
     ]
+    for schema_set, module in pairs:
+        models.SchemaMember.objects.get_or_create(schema_set=schema_set, module=module)
+    return pairs
 
 
 def create_lab_devices():

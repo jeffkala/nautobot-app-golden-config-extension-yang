@@ -1,6 +1,6 @@
 # YANG Rule Extension
 
-Adds YANG settings to a Golden Config compliance rule. The rule must have config type JSON; the extension tells the app which YANG path the rule covers.
+Adds YANG settings to a Golden Config compliance rule. The rule must have config type YANG and **Custom Compliance** turned on, so Golden Config calls this app's normalized comparison for it. **Create YANG Rule** and the control pack import set both for you.
 
 - `compliance_rule` (Compliance Rule): The Golden Config rule, one extension per rule.
 - `canonical_path` (string): The YANG path, in `module:node/child[key=value]` form.

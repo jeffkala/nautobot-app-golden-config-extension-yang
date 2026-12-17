@@ -74,12 +74,27 @@ class TestModuleAdoption(TestCase):
     def setUpTestData(cls):
         fixtures.create_schema_sets()
 
-    def test_adopting_stamps_adopted_at(self):
+    def test_adopted_at_follows_the_status(self):
         adoption = models.ModuleAdoption.objects.first()
         self.assertIsNone(adoption.adopted_at)
         adoption.status = choices.AdoptionStatusChoices.ADOPTED
         adoption.validated_save()
         self.assertIsNotNone(adoption.adopted_at)
+        adoption.status = choices.AdoptionStatusChoices.IGNORED
+        adoption.validated_save()
+        self.assertIsNone(adoption.adopted_at)
+
+    def test_module_must_be_a_member(self):
+        members = set(models.SchemaMember.objects.values_list("schema_set", "module"))
+        schema_set, module = next(
+            (schema_set, module)
+            for schema_set in models.SchemaSet.objects.all()
+            for module in models.YangModule.objects.all()
+            if (schema_set.pk, module.pk) not in members
+        )
+        with self.assertRaises(ValidationError) as error:
+            models.ModuleAdoption(schema_set=schema_set, module=module).validated_save()
+        self.assertIn("is not a module of", " ".join(error.exception.message_dict["module"]))
 
 
 class TestYangRuleExtension(ModelTestCases.BaseModelTestCase):
@@ -122,18 +137,15 @@ class TestYangRuleExtension(ModelTestCases.BaseModelTestCase):
                 models.YangRuleExtension(compliance_rule=rule, **fields).validated_save()
             self.assertIn(message, " ".join(error.exception.message_dict[field]))
 
-    def test_saving_turns_on_custom_compliance(self):
+    def test_rule_needs_custom_compliance(self):
         platform = SoftwareVersion.objects.first().platform
         feature = ComplianceFeature.objects.create(name="aaa", slug="aaa")
-        rule = fixtures.yang_rule(feature, platform, "openconfig-system:system/aaa")
+        rule = fixtures.yang_rule(feature, platform, "openconfig-system:system/aaa", custom_compliance=False)
+        with self.assertRaises(ValidationError) as error:
+            models.YangRuleExtension(compliance_rule=rule).validated_save()
+        self.assertIn("Turn on Custom Compliance", " ".join(error.exception.message_dict["compliance_rule"]))
+        rule.refresh_from_db()
         self.assertFalse(rule.custom_compliance)
-        for canonical_path in ("", "openconfig-system:system/aaa"):
-            with self.subTest(canonical_path=canonical_path):
-                extension = models.YangRuleExtension(compliance_rule=rule, canonical_path=canonical_path)
-                extension.validated_save()
-                rule.refresh_from_db()
-                self.assertTrue(rule.custom_compliance)
-                extension.delete()
 
 
 class TestYangPlatformSetting(ModelTestCases.BaseModelTestCase):

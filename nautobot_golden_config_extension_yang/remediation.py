@@ -12,7 +12,7 @@ from django.db.models import QuerySet
 from nautobot.dcim.models import Device
 from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
 from nautobot_golden_config.models import ConfigCompliance
-from yang_adapters import remediation
+from yang_adapters import normalize, remediation
 from yang_adapters.types import Change, SetResult
 
 from nautobot_golden_config_extension_yang.compiled import using_schema
@@ -61,7 +61,7 @@ def non_compliant_results(device: Device, features: QuerySet | None = None) -> Q
 
 
 def plan_device(device: Device, features: QuerySet | None = None) -> DevicePlan:
-    """Build the device's remediation plan, with each transaction's dry-run payload. No device access."""
+    """Build the device's remediation plan, with each transaction's dry-run payload, without connecting to it."""
     plan = DevicePlan(device=device)
     groups: dict[tuple[str, str | None], Transaction] = {}
     for result in non_compliant_results(device, features):
@@ -76,6 +76,11 @@ def plan_device(device: Device, features: QuerySet | None = None) -> DevicePlan:
                 if errors:
                     plan.skipped[name] = "the intended data is not valid: " + " ".join(errors)
                     continue
+                # Payloads are logged and stored for review, so credentials stay out of them.
+                leaves = settings.secret_leaves or normalize.DEFAULT_SECRET_LEAVES
+                if normalize.mask_secrets(intended, leaves) != intended:
+                    plan.skipped[name] = "the intended data holds credentials; configure them on the device directly"
+                    continue
                 changes = remediation.changes_for(compiled, canonical, intended, result.actual or {})
         except (YangSetupError, ValueError) as error:
             plan.skipped[name] = str(error)
@@ -86,9 +91,15 @@ def plan_device(device: Device, features: QuerySet | None = None) -> DevicePlan:
             )
             transaction.features.append(name)
             transaction.changes.extend(changes)
+    try:
+        for transaction in groups.values():
+            transaction.payload = _apply(device, transaction, dry_run=True).payload
+    except YangSetupError as error:
+        for transaction in groups.values():
+            for name in transaction.features:
+                plan.skipped[name] = str(error)
+        return plan
     plan.transactions = list(groups.values())
-    for transaction in plan.transactions:
-        transaction.payload = _apply(device, transaction, dry_run=True).payload
     return plan
 
 

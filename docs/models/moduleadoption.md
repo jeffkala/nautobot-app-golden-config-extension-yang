@@ -13,6 +13,8 @@ When discovery creates a Schema Set for a platform and protocol that already had
 - `module` ([YANG Module](yangmodule.md)): The module.
 - `status` (choice): See above.
 - `adopted_by` (User): The user who last set the status. Set automatically.
-- `adopted_at` (datetime): When the module was adopted. Set automatically.
+- `adopted_at` (datetime): When the module was adopted. Set automatically, and cleared when the status moves away from adopted.
 - `note` (string): Free text.
 - `review_detail` (JSON): Path changes since the previous revision.
+
+The module must be a member of the Schema Set. Bulk edit changes only the note; change the status with **Adopt Selected** or **Ignore Selected** on the YANG tab, or by editing one adoption, so the app records who changed it.

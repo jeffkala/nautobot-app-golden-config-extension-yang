@@ -79,13 +79,16 @@ def _collect(  # pylint: disable=too-many-arguments
     failed: dict,
     adapter_factory: Callable,
 ) -> None:
-    with using_schema(bound_schema_set(device, protocol)) as compiled:
+    schema_set = bound_schema_set(device, protocol)
+    with using_schema(schema_set) as compiled:
         canonical = _canonical_paths(compiled, rules, failed)
-        if not canonical:
-            return
-        requested = sorted(set(canonical.values()))
-        with adapter_factory(device, protocol, origin) as adapter:
-            response = adapter.get_config(requested)
+    if not canonical:
+        return
+    requested = sorted(set(canonical.values()))
+    # The device read runs outside the schema lock, so devices that share a schema set back up in parallel.
+    with adapter_factory(device, protocol, origin) as adapter:
+        response = adapter.get_config(requested)
+    with using_schema(schema_set) as compiled:
         tree = normalize.response_tree(compiled, response, requested)
         _extract_documents(
             compiled, tree, [rule for rule in rules if rule.path in canonical], canonical, config, failed

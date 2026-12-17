@@ -55,11 +55,15 @@ def import_control_pack(platform: Platform, *, overwrite: bool = False) -> PackR
             rule.match_config = match_config
             rule.description = entry.title
             rule.config_ordered = False
+            rule.custom_compliance = True
+            rule.validated_save()
+        if not rule.custom_compliance:
+            rule.custom_compliance = True
             rule.validated_save()
         extension = YangRuleExtension.objects.filter(compliance_rule=rule).first() or YangRuleExtension(
             compliance_rule=rule
         )
-        if extension.canonical_path != entry.compliance_path or not rule.custom_compliance:
+        if extension.canonical_path != entry.compliance_path:
             extension.canonical_path = entry.compliance_path
             extension.validated_save()
         outcome.append(entry.control)

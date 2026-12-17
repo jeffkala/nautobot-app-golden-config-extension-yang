@@ -48,7 +48,7 @@ class TrackedPathViewSet(NautobotModelViewSet):  # pylint: disable=too-many-ance
 class SchemaBindingViewSet(NautobotModelViewSet):  # pylint: disable=too-many-ancestors
     """SchemaBinding viewset."""
 
-    queryset = models.SchemaBinding.objects.select_related("software_version", "device_type", "schema_set")
+    queryset = models.SchemaBinding.objects.select_related("software_version__platform", "device_type", "schema_set")
     serializer_class = serializers.SchemaBindingSerializer
     filterset_class = filters.SchemaBindingFilterSet
 
@@ -60,22 +60,11 @@ class ModuleAdoptionViewSet(NautobotModelViewSet):  # pylint: disable=too-many-a
     serializer_class = serializers.ModuleAdoptionSerializer
     filterset_class = filters.ModuleAdoptionFilterSet
 
-    def perform_create(self, serializer):
-        """Record who set the status."""
-        serializer.save(adopted_by=self.request.user)
-
-    def perform_update(self, serializer):
-        """Record who changed the status."""
-        if serializer.validated_data.get("status", serializer.instance.status) != serializer.instance.status:
-            serializer.save(adopted_by=self.request.user)
-        else:
-            serializer.save()
-
 
 class YangRuleExtensionViewSet(NautobotModelViewSet):  # pylint: disable=too-many-ancestors
     """YangRuleExtension viewset."""
 
-    queryset = models.YangRuleExtension.objects.select_related("compliance_rule")
+    queryset = models.YangRuleExtension.objects.select_related("compliance_rule__platform", "compliance_rule__feature")
     serializer_class = serializers.YangRuleExtensionSerializer
     filterset_class = filters.YangRuleExtensionFilterSet
 
@@ -91,8 +80,6 @@ class YangPlatformSettingViewSet(NautobotModelViewSet):  # pylint: disable=too-m
 class DriftAcceptanceViewSet(NautobotModelViewSet):  # pylint: disable=too-many-ancestors
     """DriftAcceptance viewset."""
 
-    queryset = models.DriftAcceptance.objects.select_related(
-        "config_compliance__device", "config_compliance__rule__feature", "accepted_by"
-    )
+    queryset = models.DriftAcceptance.objects.select_related(*models.DRIFT_ACCEPTANCE_RELATED)
     serializer_class = serializers.DriftAcceptanceSerializer
     filterset_class = filters.DriftAcceptanceFilterSet

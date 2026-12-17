@@ -515,7 +515,7 @@ nautobot_golden_config_extension_yang:
 ```
 
 !!! note
-    With the add-on in `compose_files`, the Nautobot containers have `GC_EXTENSION_YANG_LAB=1` set, so `invoke unittest` also runs the lab integration tests.
+    The add-on only attaches the Nautobot containers to the lab network. `invoke unittest` skips the lab tests even while the lab is up; `invoke integration-tests` sets `GC_EXTENSION_YANG_LAB=1` for its own runs (ADR-0040).
 
 Lab integration tests never touch devices outside this topology.
 

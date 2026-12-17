@@ -1,5 +1,7 @@
 """Content added to core Nautobot pages."""
 
+from urllib.parse import urlencode
+
 from django.urls import reverse
 from django.utils.html import format_html
 from nautobot.apps.ui import DistinctViewTab, TemplateExtension
@@ -31,12 +33,12 @@ class ConfigComplianceAcceptDrift(TemplateExtension):  # pylint: disable=abstrac
         if result.compliance or not user.has_perm("nautobot_golden_config_extension_yang.add_driftacceptance"):
             return ""
         url = reverse("plugins:nautobot_golden_config_extension_yang:driftacceptance_add")
+        query = urlencode({"config_compliance": result.pk, "return_url": self.context["request"].path})
         return format_html(
-            '<a href="{}?config_compliance={}&return_url={}" class="btn btn-warning">'
+            '<a href="{}?{}" class="btn btn-warning">'
             '<span class="mdi mdi-shield-check-outline" aria-hidden="true"></span> Accept Drift</a>',
             url,
-            result.pk,
-            self.context["request"].path,
+            query,
         )
 
 

@@ -52,18 +52,19 @@
                     <button type="submit" class="btn btn-sm btn-primary">Search</button>
                 </form>
             </div>
-            <form method="post" action="{% url 'plugins:nautobot_golden_config_extension_yang:moduleadoption_set_status' %}">
+            <form id="module-adoption-form" method="post" action="{% url 'plugins:nautobot_golden_config_extension_yang:moduleadoption_set_status' %}">
                 {% csrf_token %}
                 <input type="hidden" name="return_url" value="{{ request.get_full_path }}">
                 {% render_table adoption_table 'inc/table.html' %}
-                <div class="card-footer d-flex justify-content-between align-items-center">
-                    <div class="btn-group">
-                        <button type="submit" name="status" value="{{ adoption_statuses.ADOPTED }}" class="btn btn-sm btn-success">Adopt Selected</button>
-                        <button type="submit" name="status" value="{{ adoption_statuses.IGNORED }}" class="btn btn-sm btn-secondary">Ignore Selected</button>
-                    </div>
-                    {% include "inc/paginator.html" with paginator=adoption_table.paginator page=adoption_table.page %}
-                </div>
             </form>
+            {# The paginator holds its own GET form, so it sits outside the POST form; the buttons join it by id. #}
+            <div class="card-footer d-flex justify-content-between align-items-center">
+                <div class="btn-group">
+                    <button type="submit" form="module-adoption-form" name="status" value="{{ adoption_statuses.ADOPTED }}" class="btn btn-sm btn-success">Adopt Selected</button>
+                    <button type="submit" form="module-adoption-form" name="status" value="{{ adoption_statuses.IGNORED }}" class="btn btn-sm btn-secondary">Ignore Selected</button>
+                </div>
+                {% include "inc/paginator.html" with paginator=adoption_table.paginator page=adoption_table.page %}
+            </div>
         </div>
 
         <div class="card mb-3">

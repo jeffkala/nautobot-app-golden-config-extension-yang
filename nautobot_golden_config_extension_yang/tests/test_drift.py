@@ -2,10 +2,14 @@
 
 from datetime import timedelta
 
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from nautobot.apps.testing import APIViewTestCases, FilterTestCases, TestCase, ViewTestCases
+from nautobot.users.models import ObjectPermission
 from nautobot_golden_config.models import ConfigCompliance
 
 from nautobot_golden_config_extension_yang import choices, filters, models
@@ -55,6 +59,13 @@ class DriftAcceptanceModelTest(TestCase):
         models.DriftAcceptance.objects.filter(pk=acceptance.pk).update(expires=timezone.localdate() - timedelta(days=1))
         acceptance.refresh_from_db()
         self.assertEqual(acceptance.status, choices.DriftAcceptanceStatusChoices.EXPIRED)
+
+    def test_acceptance_stays_on_its_result(self):
+        acceptance = models.DriftAcceptance.objects.first()
+        acceptance.config_compliance = self.results[5]
+        with self.assertRaises(ValidationError) as error:
+            acceptance.validated_save()
+        self.assertIn("cannot move", " ".join(error.exception.message_dict["config_compliance"]))
 
 
 class DriftAcceptanceFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disable=too-many-ancestors
@@ -106,8 +117,18 @@ class DriftAcceptanceViewTest(ViewTestCases.PrimaryObjectViewTestCase):  # pylin
             "reason": "Waiting for the maintenance window",
             "expires": _future(),
         }
-        cls.update_data = cls.form_data
+        # An acceptance stays on its result, so edits change only the reason and the expiry.
+        cls.update_data = {"reason": "Extended by the CAB", "expires": _future(90)}
         cls.bulk_edit_data = {"expires": _future(120)}
+
+    def test_create_records_the_requesting_user(self):
+        self.add_permissions(
+            "nautobot_golden_config_extension_yang.add_driftacceptance", "nautobot_golden_config.view_configcompliance"
+        )
+        response = self.client.post(self._get_url("add"), self.form_data)
+        self.assertHttpStatus(response, 302)
+        acceptance = models.DriftAcceptance.objects.get(config_compliance=self.form_data["config_compliance"])
+        self.assertEqual(acceptance.accepted_by, self.user)
 
 
 class DriftReportTest(TestCase):
@@ -133,3 +154,33 @@ class DriftReportTest(TestCase):
         self.add_permissions("nautobot_golden_config_extension_yang.add_driftacceptance")
         self.assertContains(self.client.get(detail), "Accept Drift")
         self.assertTrue(ConfigCompliance.objects.filter(pk=self.results[4].pk, compliance=False).exists())
+
+    def test_query_count_does_not_grow_with_acceptances(self):
+        self.add_permissions(
+            "nautobot_golden_config.view_configcompliance", "nautobot_golden_config_extension_yang.view_driftacceptance"
+        )
+        url = reverse("plugins:nautobot_golden_config_extension_yang:drift_report")
+        # The first request also loads the session and permission caches.
+        self.client.get(url)
+        with CaptureQueriesContext(connection) as before:
+            self.client.get(url)
+        for result in self.results[3:]:
+            models.DriftAcceptance.objects.create(
+                config_compliance=result, accepted_by=self.user, reason="More", expires=_future()
+            )
+        with CaptureQueriesContext(connection) as after:
+            response = self.client.get(url)
+        self.assertEqual(response.context["totals"]["accepted"], 6)
+        self.assertEqual(len(after), len(before))
+
+    def test_acceptances_follow_object_permissions(self):
+        self.add_permissions("nautobot_golden_config.view_configcompliance")
+        permission = ObjectPermission.objects.create(
+            name="Ticket 0 only", actions=["view"], constraints={"reason": "Change ticket 0"}
+        )
+        permission.object_types.add(ContentType.objects.get_for_model(models.DriftAcceptance))
+        permission.users.add(self.user)
+        response = self.client.get(reverse("plugins:nautobot_golden_config_extension_yang:drift_report"))
+        self.assertEqual(response.context["totals"]["accepted"], 1)
+        self.assertContains(response, "Change ticket 0")
+        self.assertNotContains(response, "Change ticket 1")

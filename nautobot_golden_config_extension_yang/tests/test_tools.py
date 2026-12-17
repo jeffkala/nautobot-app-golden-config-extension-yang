@@ -5,12 +5,14 @@ from unittest import mock
 
 import yaml
 from django.contrib.auth import get_user_model
+from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from nautobot.apps.testing import TestCase, TransactionTestCase, run_job_for_testing
 from nautobot.dcim.models import Manufacturer, Platform
 from nautobot.extras.choices import JobResultStatusChoices
 from nautobot.extras.models import FileProxy, Job
+from nautobot.users.models import ObjectPermission
 from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
 from nautobot_golden_config.models import ComplianceFeature, ComplianceRule
 
@@ -162,7 +164,7 @@ class ToolViewsTest(TestCase):
                 self.assertEqual(response.status_code, 403)
 
     def test_finder_and_suggestions(self):
-        self.add_permissions("nautobot_golden_config_extension_yang.view_trackedpath")
+        self.add_permissions("nautobot_golden_config_extension_yang.view_trackedpath", "dcim.view_platform")
         url = reverse("plugins:nautobot_golden_config_extension_yang:cli_path_finder")
         response = self.client.get(url, {"platform": self.platform.pk, "q": "ntp server"})
         self.assertContains(response, "lab-sys:system/ntp/server")
@@ -174,7 +176,11 @@ class ToolViewsTest(TestCase):
         self.assertEqual(suggestions[0]["status"], "untracked")
 
     def test_coverage_page(self):
-        self.add_permissions("nautobot_golden_config_extension_yang.view_yangruleextension")
+        self.add_permissions(
+            "nautobot_golden_config_extension_yang.view_yangruleextension",
+            "nautobot_golden_config.view_compliancerule",
+            "dcim.view_platform",
+        )
         Platform.objects.create(name="SR Linux", network_driver="nokia_srl", manufacturer=self.platform.manufacturer)
         response = self.client.get(reverse("plugins:nautobot_golden_config_extension_yang:control_coverage"))
         self.assertContains(response, "NTP servers configured")
@@ -185,6 +191,8 @@ class ToolViewsTest(TestCase):
             "nautobot_golden_config_extension_yang.add_yangruleextension",
             "nautobot_golden_config.add_compliancerule",
             "nautobot_golden_config_extension_yang.view_yangruleextension",
+            "nautobot_golden_config.view_compliancefeature",
+            "dcim.view_platform",
         )
         url = reverse("plugins:nautobot_golden_config_extension_yang:yang_rule_create")
         data = {"platform": self.platform.pk, "feature": self.feature.pk, "path": "lab-sys:system/nope"}
@@ -200,6 +208,45 @@ class ToolViewsTest(TestCase):
         self.assertTrue(rule.custom_compliance)
         # Golden Config allows one rule per feature and platform.
         self.assertContains(self.client.post(url, data), "already has a rule")
+
+    def _rule_form(self, **data):
+        url = reverse("plugins:nautobot_golden_config_extension_yang:yang_rule_create")
+        return self.client.post(
+            url, {"platform": self.platform.pk, "path": "lab-sys:system/ntp", "allow_unverified": "on", **data}
+        )
+
+    def test_new_feature_needs_a_free_slug_and_permission(self):
+        self.add_permissions(
+            "nautobot_golden_config_extension_yang.add_yangruleextension",
+            "nautobot_golden_config.add_compliancerule",
+            "dcim.view_platform",
+        )
+        # `NTP` is a new name, but its slug is the existing feature's.
+        self.assertContains(self._rule_form(new_feature="NTP"), "exists; choose it above")
+        self.assertContains(self._rule_form(new_feature="Time"), "permission to create Golden Config features")
+        self.assertFalse(ComplianceFeature.objects.filter(name="Time").exists())
+
+    def test_rule_outside_object_permissions_is_rolled_back(self):
+        self.add_permissions(
+            "nautobot_golden_config_extension_yang.add_yangruleextension",
+            "nautobot_golden_config.view_compliancefeature",
+            "dcim.view_platform",
+        )
+        permission = ObjectPermission.objects.create(
+            name="Other platform rules", actions=["add"], constraints={"platform__name": "Not this one"}
+        )
+        permission.object_types.add(ContentType.objects.get_for_model(ComplianceRule))
+        permission.users.add(self.user)
+        response = self._rule_form(feature=self.feature.pk)
+        self.assertContains(response, "You do not have permission to create")
+        self.assertFalse(ComplianceRule.objects.filter(feature=self.feature, platform=self.platform).exists())
+
+    def test_malformed_platform_returns_no_suggestions(self):
+        self.add_permissions("nautobot_golden_config_extension_yang.view_trackedpath")
+        response = self.client.get(
+            reverse("plugins:nautobot_golden_config_extension_yang:path_search"), {"platform": "nope", "q": "ntp"}
+        )
+        self.assertEqual(response.json(), {"results": []})
 
 
 class ImportBenchmarkJobTest(TransactionTestCase):

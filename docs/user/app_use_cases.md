@@ -49,7 +49,7 @@ A Golden Config `yang` rule holds one RESTCONF path in its match config. There a
 
 - **Import YANG Control Pack** (job): creates a compliance feature and YANG rule for every catalog control mapped for the platform's network driver. **Golden Config > YANG > Control Coverage** shows, per platform, which controls use an OpenConfig path, a native path, CLI, or do not apply. Existing rules of another type are never replaced; existing YANG rules are pointed at the pack's path only with **Overwrite**.
 - **CLI-to-Path Finder** (**Golden Config > YANG > CLI-to-Path Finder**): enter a CLI line, such as `set / system ntp server 192.0.2.1`, or keywords. Reviewed lab mappings come first, then matches from the platform's discovered schema. Between equally relevant paths, verified ones and OpenConfig ones rank higher. Each result links to **Create YANG Rule**.
-- **Create YANG Rule** (button on **YANG Rules**): pick the platform, an existing or new feature, and a path; the path field suggests schema paths as you type. A path the schema set does not contain is refused. A path no device has returned data for is refused unless you tick **Allow an unverified path**.
+- **Create YANG Rule** (button on **YANG Rules**): pick the platform, an existing or new feature, and a path; the path field suggests schema paths as you type. A path the schema set does not contain is refused. A path no device has returned data for is refused unless you tick **Allow an unverified path**. Creating a rule needs the add permission on YANG rule extensions and Golden Config compliance rules, plus on compliance features for a new feature; object permission constraints, such as a platform limit, apply to each object created.
 
 Golden Config allows one rule per feature and platform, so a feature uses exactly one path per platform.
 
@@ -69,7 +69,7 @@ The **Remediate YANG Drift** job makes non-compliant YANG rules match their inte
 2. Run it again with dry run off and the digest. The run waits for approval from the approvers in the approval workflow definition for this job. Without an approved run, or if the payloads changed since the dry run, the job refuses to push.
 3. Once approved, each protocol's changes are applied in one transaction: one gNMI Set, or a NETCONF candidate commit with confirmed-commit that reads the configuration back before confirming. If anything fails, the transaction is not applied.
 
-Rules that ignore paths, have invalid intended data, or would push masked secrets are not remediated; the log gives the reason. Run Golden Config backup and compliance afterwards to confirm.
+Rules that ignore paths, have invalid intended data, or hold credentials (masked or not) are not remediated; the log gives the reason. Credentials never appear in the payloads the job logs and stores. The job plans only devices the user running it may change; others are logged and skipped. Run Golden Config backup and compliance afterwards to confirm.
 
 The device validates each transaction as a whole. If a remediated rule refers to configuration that another rule holds and that rule is not remediated, the device rejects the whole transaction and nothing changes. For example, on SR Linux an NTP server's `key-id` refers to an NTP key, and an authentication method `tacacs` refers to the TACACS server group; both of those rules hold masked secrets, so they are skipped. The job log shows the device's error. Configure the referenced items on the device first, or leave the dependent features out with the **Features** field.
 

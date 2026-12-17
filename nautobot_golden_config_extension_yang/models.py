@@ -208,9 +208,21 @@ class ModuleAdoption(OrganizationalModel):  # pylint: disable=too-many-ancestors
         """Return module and status."""
         return f"{self.module}: {self.get_status_display()}"
 
+    def clean(self):
+        """The module is a member of the schema set."""
+        super().clean()
+        if (
+            self.schema_set_id
+            and self.module_id
+            and not SchemaMember.objects.filter(schema_set_id=self.schema_set_id, module_id=self.module_id).exists()
+        ):
+            raise ValidationError({"module": f"{self.module} is not a module of {self.schema_set}."})
+
     def save(self, *args, **kwargs):
-        """Stamp `adopted_at` when the status becomes adopted."""
-        if self.status == AdoptionStatusChoices.ADOPTED and self.adopted_at is None:
+        """Stamp `adopted_at` while the status is adopted, and clear it otherwise."""
+        if self.status != AdoptionStatusChoices.ADOPTED:
+            self.adopted_at = None
+        elif self.adopted_at is None:
             self.adopted_at = timezone.now()
         super().save(*args, **kwargs)
 
@@ -291,6 +303,11 @@ class YangRuleExtension(PrimaryModel):  # pylint: disable=too-many-ancestors
         if self.compliance_rule_id:
             if self.compliance_rule.config_type != ComplianceRuleConfigTypeChoice.TYPE_YANG:
                 errors["compliance_rule"] = "YANG settings extend compliance rules with config type YANG."
+            elif not self.compliance_rule.custom_compliance:
+                # Golden Config calls this app's normalized comparison only for rules with custom compliance on.
+                errors["compliance_rule"] = (
+                    "Turn on Custom Compliance on the Golden Config rule first, so its comparison is normalized."
+                )
             elif self.canonical_path:
                 try:
                     expected = restconf_tail(normalize.canonical_to_restconf(self.canonical_path))
@@ -307,14 +324,6 @@ class YangRuleExtension(PrimaryModel):  # pylint: disable=too-many-ancestors
             errors["ignore_paths"] = "Give a list of paths."
         if errors:
             raise ValidationError(errors)
-
-    def save(self, *args, **kwargs):
-        """Save, and turn on custom compliance for the rule so its comparison is normalized."""
-        super().save(*args, **kwargs)
-        rule = self.compliance_rule
-        if not rule.custom_compliance:
-            rule.custom_compliance = True
-            rule.validated_save()
 
 
 def restconf_tail(path: str) -> str:
@@ -364,6 +373,15 @@ class YangPlatformSetting(PrimaryModel):  # pylint: disable=too-many-ancestors
         return f"{self.platform}: {self.get_default_protocol_display()}"
 
 
+# Related objects that a DriftAcceptance's string, table row and API representation read.
+DRIFT_ACCEPTANCE_RELATED = (
+    "config_compliance__device",
+    "config_compliance__rule__feature",
+    "config_compliance__rule__platform",
+    "accepted_by",
+)
+
+
 @extras_features("custom_links", "custom_validators", "export_templates", "graphql", "webhooks")
 class DriftAcceptance(PrimaryModel):  # pylint: disable=too-many-ancestors
     """A non-compliant Golden Config result accepted as a documented exception (SH-1).
@@ -409,6 +427,11 @@ class DriftAcceptance(PrimaryModel):  # pylint: disable=too-many-ancestors
             errors["config_compliance"] = "This result is compliant; there is no drift to accept."
         if self.expires and self._state.adding and self.expires <= timezone.localdate():
             errors["expires"] = "Choose a day after today."
+        if not self._state.adding:
+            stored = DriftAcceptance.objects.filter(pk=self.pk).values_list("config_compliance", flat=True).first()
+            if stored is not None and stored != self.config_compliance_id:
+                # The recorded missing and extra configuration belong to the original result.
+                errors["config_compliance"] = "An acceptance cannot move to another compliance result."
         if errors:
             raise ValidationError(errors)
 

@@ -169,7 +169,7 @@ class DriftAcceptanceTable(BaseTable):
     device = tables.Column(accessor="config_compliance__device", linkify=True, orderable=False)
     feature = tables.Column(accessor="config_compliance__rule__feature", orderable=False)
     accepted_by = tables.Column()
-    expires = tables.DateColumn()
+    expires = tables.DateColumn(linkify=True)
     status = tables.TemplateColumn(
         template_name="nautobot_golden_config_extension_yang/inc/drift_status.html", orderable=False
     )

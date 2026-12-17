@@ -2,6 +2,8 @@
 
 from django import forms
 from django.contrib.auth import get_user_model
+from django.db.models import Q
+from django.utils.text import slugify
 from nautobot.apps.constants import CHARFIELD_MAX_LENGTH
 from nautobot.apps.forms import (
     BootstrapMixin,
@@ -122,12 +124,10 @@ class ModuleAdoptionForm(NautobotModelForm):  # pylint: disable=too-many-ancesto
 
 
 class ModuleAdoptionBulkEditForm(NautobotBulkEditForm):  # pylint: disable=too-many-ancestors
-    """Bulk adopt or ignore modules."""
+    """Bulk edit module adoption notes."""
 
+    # Status changes go through the Adopt/Ignore actions, which record who made them; bulk edit cannot.
     pk = forms.ModelMultipleChoiceField(queryset=models.ModuleAdoption.objects.all(), widget=forms.MultipleHiddenInput)
-    status = forms.ChoiceField(
-        required=False, choices=add_blank_choice(choices.AdoptionStatusChoices), widget=StaticSelect2
-    )
     note = forms.CharField(required=False, max_length=CHARFIELD_MAX_LENGTH)
 
     class Meta:
@@ -292,13 +292,24 @@ class YangRuleCreateForm(BootstrapMixin, forms.Form):
         help_text="Create the rule even though no verification probe found data at the path (MH-6).",
     )
 
+    def __init__(self, *args, user=None, **kwargs):
+        """Offer only the platforms and features `user` can view."""
+        super().__init__(*args, **kwargs)
+        if user is not None:
+            self.fields["platform"].queryset = Platform.objects.restrict(user, "view")
+            self.fields["feature"].queryset = ComplianceFeature.objects.restrict(user, "view")
+
     def clean(self):
         """Exactly one of feature and new feature; the feature has no rule on the platform yet."""
         cleaned = super().clean()
         feature, new_feature, platform = cleaned.get("feature"), cleaned.get("new_feature"), cleaned.get("platform")
         if bool(feature) == bool(new_feature):
             raise forms.ValidationError("Choose an existing feature or name a new one.")
-        if new_feature and ComplianceFeature.objects.filter(name=new_feature).exists():
+        # Golden Config features are unique by name and by slug; the slug is made from the name.
+        if (
+            new_feature
+            and ComplianceFeature.objects.filter(Q(name=new_feature) | Q(slug=slugify(new_feature))).exists()
+        ):
             self.add_error("new_feature", f"Feature `{new_feature}` exists; choose it above.")
         if feature and platform and ComplianceRule.objects.filter(feature=feature, platform=platform).exists():
             self.add_error("feature", f"`{feature}` already has a rule on {platform}.")
@@ -320,6 +331,14 @@ class DriftAcceptanceForm(NautobotModelForm):  # pylint: disable=too-many-ancest
         model = models.DriftAcceptance
         fields = "__all__"
         widgets = {"expires": DatePicker()}
+
+    def __init__(self, *args, **kwargs):
+        """On edit, show the accepted result read-only: the acceptance stays on it, even once it is compliant."""
+        super().__init__(*args, **kwargs)
+        if self.instance.present_in_database:
+            field = self.fields["config_compliance"]
+            field.queryset = ConfigCompliance.objects.filter(pk=self.instance.config_compliance_id)
+            field.disabled = True
 
 
 class DriftAcceptanceBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):  # pylint: disable=too-many-ancestors

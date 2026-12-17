@@ -8,8 +8,10 @@ from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.utils import timezone
 from nautobot.apps.testing import TransactionTestCase, run_job_for_testing
+from nautobot.dcim.models import Device
 from nautobot.extras.choices import ApprovalWorkflowStateChoices, JobExecutionType, JobResultStatusChoices
 from nautobot.extras.models import ApprovalWorkflow, ApprovalWorkflowDefinition, Job, ScheduledJob
+from nautobot.users.models import ObjectPermission
 from nautobot_golden_config.models import ComplianceFeature, ConfigCompliance
 from yang_adapters.types import SetResult
 
@@ -17,6 +19,7 @@ from nautobot_golden_config_extension_yang import compiled
 from nautobot_golden_config_extension_yang.discovery import SchemaDiscovery
 from nautobot_golden_config_extension_yang.jobs import run_is_approved
 from nautobot_golden_config_extension_yang.remediation import digest, plan_device
+from nautobot_golden_config_extension_yang.rules import YangSetupError
 from nautobot_golden_config_extension_yang.tests import fixtures
 from nautobot_golden_config_extension_yang.tests.test_discovery import DEVIATIONS, TYPES, factory
 from nautobot_golden_config_extension_yang.tests.test_yang_rules import CATALOG, SYSTEM
@@ -99,6 +102,32 @@ class RemediationTest(TransactionTestCase):
         # A container is replaced as a whole at the rule path.
         self.assertEqual(json.loads(transaction.payload), [["replace", "lab-sys:system/ntp"]])
         self.assertEqual(self.adapter.pushed, [])
+
+    def test_credentials_in_intended_data_are_never_planned(self, _catalog):
+        ConfigCompliance.objects.filter(rule__feature__name="aaa").update(
+            intended={"lab-sys:aaa": {"user": [{"name": "admin", "password": "clear-text-value"}]}}
+        )
+        plan = plan_device(self.device)
+        self.assertIn("holds credentials", plan.skipped["aaa"])
+        self.assertNotIn("clear-text-value", plan.payloads)
+
+    def test_device_setup_errors_skip_its_rules(self, _catalog):
+        self.open_adapter.side_effect = YangSetupError(f"{self.device} has no primary IP address.")
+        plan = plan_device(self.device)
+        self.assertEqual(plan.transactions, [])
+        self.assertIn("no primary IP address", plan.skipped["ntp"])
+
+    def test_devices_the_user_cannot_change_are_not_remediated(self, _catalog):
+        viewer = get_user_model().objects.create_user(username="remediation-viewer")
+        permission = ObjectPermission.objects.create(name="View devices", actions=["view"])
+        permission.object_types.add(ContentType.objects.get_for_model(Device))
+        permission.users.add(viewer)
+        result = run_job_for_testing(
+            self.job, username=viewer.username, job_kwargs={"devices": [self.device.pk], "dryrun": True}
+        )
+        self.assertEqual(result.status, JobResultStatusChoices.STATUS_SUCCESS, result.traceback)
+        self.assertTrue(result.job_log_entries.filter(message__contains="permission to change this device").exists())
+        self.assertFalse(result.files.filter(name="remediation_payloads.txt").exists())
 
     def test_dry_run_shows_payloads_and_digest(self, _catalog):
         result = self.run_job(dryrun=True)

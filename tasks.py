@@ -1306,20 +1306,20 @@ def integration_tests(context, keep_lab=False, failfast=False):
         start(context)
     else:
         lab_up(context)
+    # The lab flag is set only for these runs, so `invoke unittest` never touches the lab, even while it is up.
+    lab_env = {"GC_EXTENSION_YANG_LAB": "1"}
     try:
-        unittest(
-            context,
-            label="nautobot_golden_config_extension_yang.tests.integration",
-            failfast=failfast,
-            skip_docs_build=True,
-        )
+        command = "nautobot-server test nautobot_golden_config_extension_yang.tests.integration"
+        if failfast:
+            command += " --failfast"
+        run_command(context, command, command_env=lab_env)
         command = (
             "python -m unittest discover --start-directory yang-adapters/tests/integration"
             " --top-level-directory yang-adapters"
         )
         if failfast:
             command += " --failfast"
-        run_command(context, command, command_env={"GC_EXTENSION_YANG_LAB": "1"})
+        run_command(context, command, command_env=lab_env)
     finally:
         if not keep_lab:
             lab_down(context)

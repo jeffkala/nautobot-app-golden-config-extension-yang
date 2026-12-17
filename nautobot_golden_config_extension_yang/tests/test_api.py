@@ -1,7 +1,9 @@
 """Test the app's REST API."""
 
+from django.contrib.contenttypes.models import ContentType
 from nautobot.apps.testing import APIViewTestCases
 from nautobot.dcim.models import Manufacturer, Platform, SoftwareVersion
+from nautobot.users.models import ObjectPermission
 from nautobot_golden_config.models import ComplianceFeature
 
 from nautobot_golden_config_extension_yang import choices, models
@@ -126,6 +128,23 @@ class ModuleAdoptionAPITest(APIViewTestCases.APIViewTestCase):  # pylint: disabl
         self.assertHttpStatus(response, 200)
         adoption.refresh_from_db()
         self.assertIsNone(adoption.adopted_by)
+
+    def test_create_respects_permission_constraints(self):
+        self.add_permissions(
+            "nautobot_golden_config_extension_yang.view_schemaset",
+            "nautobot_golden_config_extension_yang.view_yangmodule",
+        )
+        permission = ObjectPermission.objects.create(
+            name="Ignore only", actions=["add", "view"], constraints={"status": choices.AdoptionStatusChoices.IGNORED}
+        )
+        permission.object_types.add(ContentType.objects.get_for_model(models.ModuleAdoption))
+        permission.users.add(self.user)
+        response = self.client.post(self._get_list_url(), self.create_data[0], format="json", **self.header)
+        self.assertNotEqual(response.status_code, 201)
+        data = self.create_data[0]
+        self.assertFalse(
+            models.ModuleAdoption.objects.filter(schema_set=data["schema_set"], module=data["module"]).exists()
+        )
 
 
 class YangRuleExtensionAPITest(APIViewTestCases.APIViewTestCase):  # pylint: disable=too-many-ancestors

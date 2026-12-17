@@ -32,7 +32,7 @@ from nautobot_golden_config_extension_yang.models import (
     YangModule,
     YangPlatformSetting,
 )
-from nautobot_golden_config_extension_yang.rules import scope_paths
+from nautobot_golden_config_extension_yang.rules import YangSetupError, scope_paths
 
 logger = logging.getLogger(__name__)
 
@@ -59,8 +59,14 @@ def open_adapter(device: Device, protocol: str, gnmi_origin: str | None = None, 
 
     `gnmi_origin` overrides the per-path default gNMI origin. `compiled` is the device's schema, which the NETCONF
     adapter needs to render configuration XML for `set_config`.
+
+    Raises:
+        YangSetupError: When the device has no primary IP address.
     """
-    host = str((device.primary_ip4 or device.primary_ip6).host)
+    address = device.primary_ip4 or device.primary_ip6
+    if address is None:
+        raise YangSetupError(f"{device} has no primary IP address.")
+    host = str(address.host)
     username, password = device_credentials(device)
     if protocol == ProtocolChoices.GNMI:
         return GnmiAdapter(host, username, password, origin=gnmi_origin)

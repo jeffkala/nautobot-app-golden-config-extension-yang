@@ -303,7 +303,12 @@ class RemediateYangDrift(Job):
     def run(self, *, devices, features=None, payload_digest="", dryrun=True):  # pylint: disable=arguments-differ
         """Plan every device; on a dry run show the payloads, otherwise check approval and digest, then push."""
         features = features if features is not None and features.exists() else None
-        plans = [plan_device(device, features) for device in devices.order_by("name")]
+        permitted = Device.objects.restrict(self.user, "change").filter(pk__in=[device.pk for device in devices])
+        for device in devices.exclude(pk__in=permitted.values_list("pk", flat=True)):
+            self.logger.warning(
+                "Not remediating: you do not have permission to change this device.", extra={"object": device}
+            )
+        plans = [plan_device(device, features) for device in permitted.order_by("name")]
         for plan in plans:
             for feature, reason in plan.skipped.items():
                 self.logger.warning("Not remediating `%s`: %s.", feature, reason, extra={"object": plan.device})
@@ -351,7 +356,7 @@ class RemediateYangDrift(Job):
                     "Push failed, and the failed transaction was not applied: %s", error, extra={"object": plan.device}
                 )
                 continue
-            for transaction, result in zip(plan.transactions, results):
+            for transaction, result in zip(plan.transactions, results, strict=True):
                 self.logger.info(
                     "Applied %s over %s. %s",
                     ", ".join(transaction.features),

@@ -1,6 +1,9 @@
 """UI tools that are not one model's views: CLI-to-path finder, control coverage, and YANG rule authoring."""
 
+import uuid
+
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
@@ -22,6 +25,14 @@ from nautobot_golden_config_extension_yang.finder import (
 from nautobot_golden_config_extension_yang.schema_index import schema_index
 
 APP = "nautobot_golden_config_extension_yang"
+
+
+def _uuid(value: str | None) -> uuid.UUID | None:
+    """`value` as a UUID, or None when it is missing or malformed (query strings are user input)."""
+    try:
+        return uuid.UUID(value) if value else None
+    except ValueError:
+        return None
 
 
 class CliPathFinderView(ContentTypePermissionRequiredMixin, GenericView):
@@ -61,7 +72,7 @@ class PathSearchView(ContentTypePermissionRequiredMixin, GenericView):
 
     def get(self, request):
         """Return up to 25 ranked suggestions."""
-        platform = Platform.objects.filter(pk=request.GET.get("platform") or None).first()
+        platform = Platform.objects.restrict(request.user, "view").filter(pk=_uuid(request.GET.get("platform"))).first()
         text = request.GET.get("q", "")
         if platform is None or len(text.strip()) < 2:
             return JsonResponse({"results": []})
@@ -90,14 +101,20 @@ class ControlCoverageView(ContentTypePermissionRequiredMixin, GenericView):
     def get(self, request):
         """One table per platform whose network driver the catalog covers, or only the chosen platform."""
         form = forms.ControlCoverageForm(request.GET or None)
-        platforms = Platform.objects.filter(network_driver__in=catalog_drivers()).order_by("name")
+        platforms = (
+            Platform.objects.restrict(request.user, "view")
+            .filter(network_driver__in=catalog_drivers())
+            .order_by("name")
+        )
         if form.is_valid() and form.cleaned_data["platform"]:
             platforms = platforms.filter(pk=form.cleaned_data["platform"].pk)
         reports = []
         for platform in platforms:
             rules = {
                 rule.feature.slug: rule
-                for rule in ComplianceRule.objects.filter(platform=platform).select_related("feature")
+                for rule in ComplianceRule.objects.restrict(request.user, "view")
+                .filter(platform=platform)
+                .select_related("feature")
             }
             rows = [(row, rules.get(row.control)) for row in coverage(platform.network_driver)]
             counts = {label: sum(1 for row, _ in rows if row.status == key) for key, label in COVERAGE_STATUSES.items()}
@@ -121,13 +138,16 @@ class YangRuleCreateView(ContentTypePermissionRequiredMixin, GenericView):
 
     def get(self, request):
         """Show the form, prefilled from `?platform=` and `?path=` (as the finder links)."""
-        form = forms.YangRuleCreateForm(initial=request.GET.dict())
+        form = forms.YangRuleCreateForm(initial=request.GET.dict(), user=request.user)
         return render(request, self.template_name, {"form": form, "title": "Create YANG Rule"})
 
     def post(self, request):
         """Validate the path against the platform's schema and verification, then create the rule."""
-        form = forms.YangRuleCreateForm(request.POST)
+        form = forms.YangRuleCreateForm(request.POST, user=request.user)
         unverified = ""
+        if form.is_valid() and form.cleaned_data["new_feature"]:
+            if not request.user.has_perm("nautobot_golden_config.add_compliancefeature"):
+                form.add_error("new_feature", "You do not have permission to create Golden Config features.")
         if form.is_valid():
             platform = form.cleaned_data["platform"]
             canonical = form.cleaned_data["path"].strip()
@@ -138,13 +158,18 @@ class YangRuleCreateView(ContentTypePermissionRequiredMixin, GenericView):
                 unverified = unverified_reason(platform, canonical)
                 if unverified and not form.cleaned_data["allow_unverified"]:
                     form.add_error("allow_unverified", f"This path is not verified: {unverified}")
-        if not form.is_valid():
+        extension = None
+        if form.is_valid():
+            try:
+                extension = _create_rule(form.cleaned_data, request.user)
+            except ValidationError as error:
+                form.add_error(None, error)
+        if extension is None:
             return render(
                 request,
                 self.template_name,
                 {"form": form, "title": "Create YANG Rule", "unverified": unverified},
             )
-        extension = _create_rule(form.cleaned_data)
         messages.success(request, f"Created YANG rule {extension.compliance_rule}.")
         if unverified:
             messages.warning(request, f"The path is not verified: {unverified}")
@@ -169,11 +194,18 @@ def _path_error(platform: Platform, canonical: str) -> str:
 
 
 @transaction.atomic
-def _create_rule(data: dict) -> models.YangRuleExtension:
+def _create_rule(data: dict, user) -> models.YangRuleExtension:
+    """Create the feature (if new), the rule and its extension; rolls back unless `user` may add each one.
+
+    Raises:
+        ValidationError: When an object fails validation or falls outside `user`'s object permissions.
+    """
+    created = []
     feature = data["feature"]
     if feature is None:
         feature = ComplianceFeature(name=data["new_feature"], slug=slugify(data["new_feature"]))
         feature.validated_save()
+        created.append(feature)
     canonical = data["path"].strip()
     rule = ComplianceRule(
         feature=feature,
@@ -182,10 +214,17 @@ def _create_rule(data: dict) -> models.YangRuleExtension:
         match_config=normalize.canonical_to_restconf(canonical),
         description=data["description"],
         config_ordered=False,
+        # Golden Config calls this app's normalized comparison only for rules with custom compliance on.
+        custom_compliance=True,
     )
     rule.validated_save()
     extension = models.YangRuleExtension(compliance_rule=rule, canonical_path=canonical)
     extension.validated_save()
+    created += [rule, extension]
+    # Object permissions can constrain what a user may add (for example to some platforms), as ObjectEditView checks.
+    for obj in created:
+        if not type(obj).objects.restrict(user, "add").filter(pk=obj.pk).exists():
+            raise ValidationError(f"You do not have permission to create {obj._meta.verbose_name} {obj}.")
     return extension
 
 
@@ -207,15 +246,22 @@ class DriftReportView(ContentTypePermissionRequiredMixin, GenericView):
         )
         if form.is_valid() and form.cleaned_data["platform"]:
             results = results.filter(rule__platform=form.cleaned_data["platform"])
+        drift = results.filter(compliance=False)
         acceptances = {}
-        for acceptance in models.DriftAcceptance.objects.filter(config_compliance__in=results).order_by("-expires"):
+        for acceptance in (
+            models.DriftAcceptance.objects.restrict(request.user, "view")
+            .filter(config_compliance__in=drift)
+            .select_related("accepted_by")
+            .order_by("-expires")
+        ):
             acceptances.setdefault(acceptance.config_compliance_id, acceptance)
-        rows, totals = [], {"compliant": 0, "accepted": 0, "unaccepted": 0}
-        for result in results.order_by("device__name", "rule__feature__name"):
-            if result.compliance:
-                totals["compliant"] += 1
-                continue
+        rows = []
+        totals = {"compliant": results.filter(compliance=True).count(), "accepted": 0, "unaccepted": 0}
+        for result in drift.order_by("device__name", "rule__feature__name"):
             acceptance = acceptances.get(result.pk)
+            if acceptance is not None:
+                # `status` compares with the result; reuse the one already loaded.
+                acceptance.config_compliance = result
             accepted = acceptance is not None and acceptance.status == DriftAcceptanceStatusChoices.ACTIVE
             totals["accepted" if accepted else "unaccepted"] += 1
             rows.append({"result": result, "acceptance": acceptance, "accepted": accepted})

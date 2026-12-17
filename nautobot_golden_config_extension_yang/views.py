@@ -1,7 +1,10 @@
 """Views for nautobot_golden_config_extension_yang."""
 
+import uuid
+
 from django.contrib import messages
 from django.db import transaction
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import View
@@ -107,6 +110,7 @@ class SchemaSetUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-a
                 table_class=tables.SchemaBindingTable,
                 table_filter="schema_set",
                 exclude_columns=["schema_set"],
+                select_related_fields=["software_version__platform", "device_type"],
             ),
             ObjectsTablePanel(
                 weight=200,
@@ -173,7 +177,7 @@ class TrackedPathUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many
 class SchemaBindingUIViewSet(NautobotUIViewSet):  # pylint: disable=too-many-ancestors
     """Views for SchemaBinding."""
 
-    queryset = models.SchemaBinding.objects.select_related("software_version", "device_type", "schema_set")
+    queryset = models.SchemaBinding.objects.select_related("software_version__platform", "device_type", "schema_set")
     bulk_update_form_class = forms.SchemaBindingBulkEditForm
     filterset_class = filters.SchemaBindingFilterSet
     filterset_form_class = forms.SchemaBindingFilterForm
@@ -213,7 +217,7 @@ class ModuleAdoptionUIViewSet(NautobotUIViewSet):  # pylint: disable=too-many-an
 class YangRuleExtensionUIViewSet(NautobotUIViewSet):  # pylint: disable=too-many-ancestors
     """Views for YangRuleExtension."""
 
-    queryset = models.YangRuleExtension.objects.select_related("compliance_rule")
+    queryset = models.YangRuleExtension.objects.select_related("compliance_rule__platform", "compliance_rule__feature")
     bulk_update_form_class = forms.YangRuleExtensionBulkEditForm
     filterset_class = filters.YangRuleExtensionFilterSet
     filterset_form_class = forms.YangRuleExtensionFilterForm
@@ -374,6 +378,10 @@ class SchemaSetUpgradeImpactView(ObjectView):
         )
         target_pk = request.GET.get("target")
         if target_pk:
+            try:
+                target_pk = uuid.UUID(target_pk)
+            except ValueError as error:
+                raise Http404("No such schema set.") from error
             target = get_object_or_404(targets, pk=target_pk)
             binding = instance.bindings.select_related("software_version__platform").first()
             if binding is not None:
@@ -384,9 +392,7 @@ class SchemaSetUpgradeImpactView(ObjectView):
 class DriftAcceptanceUIViewSet(NautobotUIViewSet):  # pylint: disable=too-many-ancestors
     """Views for DriftAcceptance (SH-1)."""
 
-    queryset = models.DriftAcceptance.objects.select_related(
-        "config_compliance__device", "config_compliance__rule__feature", "accepted_by"
-    )
+    queryset = models.DriftAcceptance.objects.select_related(*models.DRIFT_ACCEPTANCE_RELATED)
     bulk_update_form_class = forms.DriftAcceptanceBulkEditForm
     filterset_class = filters.DriftAcceptanceFilterSet
     filterset_form_class = forms.DriftAcceptanceFilterForm

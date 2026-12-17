@@ -130,3 +130,9 @@ class YangTabTest(TestCase):
         )
         self.assertEqual(impact.devices_on_source, 1)
         self.assertEqual([adoption.module.name for adoption in impact.needs_review], ["lab-sys"])
+
+    def test_upgrade_impact_with_malformed_target_is_not_found(self, _entries):
+        url = reverse(
+            "plugins:nautobot_golden_config_extension_yang:schemaset_upgrade_impact", kwargs={"pk": self.old_set.pk}
+        )
+        self.assertHttpStatus(self.client.get(url, {"tab": "upgrade_impact", "target": "nope"}), 404)
