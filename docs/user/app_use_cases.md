@@ -71,6 +71,8 @@ The **Remediate YANG Drift** job makes non-compliant YANG rules match their inte
 
 Rules that ignore paths, have invalid intended data, or would push masked secrets are not remediated; the log gives the reason. Run Golden Config backup and compliance afterwards to confirm.
 
+The device validates each transaction as a whole. If a remediated rule refers to configuration that another rule holds and that rule is not remediated, the device rejects the whole transaction and nothing changes. For example, on SR Linux an NTP server's `key-id` refers to an NTP key, and an authentication method `tacacs` refers to the TACACS server group; both of those rules hold masked secrets, so they are skipped. The job log shows the device's error. Configure the referenced items on the device first, or leave the dependent features out with the **Features** field.
+
 ## Importing a STIG Benchmark
 
 The **Import Benchmark (STIG XCCDF)** job reads a DISA STIG XCCDF file (the `*-xccdf.xml` in the STIG zip). It attaches `draft_controls.yml`: configuration rules with their STIG check and fix text, ready for you to write the platform CLI and map on the lab with `invoke lab-map-controls`; and operational-state or manual rules listed separately. It creates nothing in Nautobot.

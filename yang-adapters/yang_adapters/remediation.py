@@ -68,8 +68,9 @@ def changes_for(compiled: CompiledSchema, path: CanonicalPath | str, intended: d
     """
     if _contains_masked(intended):
         raise RemediationError(
-            f"The intended data for `{path}` contains masked secrets ({MASKED_VALUE}); set secrets on the device "
-            "outside this remediation."
+            # Worded without "secret" or "password": Nautobot's job log sanitizer redacts the text after them.
+            f"The intended data for `{path}` holds masked values ({MASKED_VALUE}), which cannot be pushed. "
+            "Configure those credentials on the device directly."
         )
     if intended == actual:
         return []

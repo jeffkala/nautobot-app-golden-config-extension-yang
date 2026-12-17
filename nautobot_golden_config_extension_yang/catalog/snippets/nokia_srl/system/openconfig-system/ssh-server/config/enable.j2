@@ -1,6 +1,6 @@
-{#- Control `ssh-server-enabled`: SSH server enabled. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
-{%- set baseline = config_context.security_baseline | default({}) %}
-{%- set ssh = baseline.ssh_server | default({}) %}
-{%- if ssh.enabled is defined %}
+{# Control `ssh-server-enabled`: SSH server enabled. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
+{% set baseline = config_context.security_baseline | default({}) %}
+{% set ssh = baseline.ssh_server | default({}) %}
+{% if ssh.enabled is defined %}
 openconfig-system:enable: {{ ssh.enabled | tojson }}
-{%- endif %}
+{% endif %}

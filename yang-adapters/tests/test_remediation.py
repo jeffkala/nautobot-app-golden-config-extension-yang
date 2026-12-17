@@ -54,7 +54,7 @@ class ChangesForTest(RemediationTestCase):
         )
 
     def test_masked_secrets_are_never_pushed(self):
-        with self.assertRaisesRegex(remediation.RemediationError, "masked secrets"):
+        with self.assertRaisesRegex(remediation.RemediationError, "masked values"):
             remediation.changes_for(self.compiled, NTP, {"lab-sys:ntp": {"key": "<masked>"}}, {})
 
 

@@ -1,11 +1,11 @@
-{#- Control `ntp-servers`: NTP servers with their key ids. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
-{%- set baseline = config_context.security_baseline | default({}) %}
-{%- set servers = (baseline.ntp | default({})).servers | default([]) %}
-{%- if servers %}
+{# Control `ntp-servers`: NTP servers with their key ids. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
+{% set baseline = config_context.security_baseline | default({}) %}
+{% set servers = (baseline.ntp | default({})).servers | default([]) %}
+{% if servers %}
 openconfig-system:servers:
   server:
-{%- for server in servers %}
+{% for server in servers %}
     - address: "{{ server.address }}"
       config: {address: "{{ server.address }}"{% if server.key_id is defined %}, key-id: {{ server.key_id }}{% endif %}}
-{%- endfor %}
-{%- endif %}
+{% endfor %}
+{% endif %}

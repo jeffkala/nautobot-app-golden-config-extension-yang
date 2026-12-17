@@ -1,11 +1,11 @@
-{#- Control `local-credentials-hashed`: local users; passwords are compared as set or not set. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
-{%- set baseline = config_context.security_baseline | default({}) %}
-{%- set users = (baseline.aaa | default({})).users | default([]) %}
-{%- if users %}
+{# Control `local-credentials-hashed`: local users; passwords are compared as set or not set. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
+{% set baseline = config_context.security_baseline | default({}) %}
+{% set users = (baseline.aaa | default({})).users | default([]) %}
+{% if users %}
 openconfig-system:users:
   user:
-{%- for user in users %}
+{% for user in users %}
     - username: "{{ user }}"
       config: {username: "{{ user }}"}
-{%- endfor %}
-{%- endif %}
+{% endfor %}
+{% endif %}

@@ -1,82 +1,31 @@
 """Run the discovery job against the SR Linux lab (read-only toward the devices)."""
 
-import os
 import unittest
 
 from django.contrib.auth import get_user_model
-from django.contrib.contenttypes.models import ContentType
 from nautobot.apps.testing import TransactionTestCase, run_job_for_testing
-from nautobot.dcim.models import Device, DeviceType, Location, LocationType, Manufacturer, Platform, SoftwareVersion
-from nautobot.extras.choices import JobResultStatusChoices, SecretsGroupAccessTypeChoices, SecretsGroupSecretTypeChoices
-from nautobot.extras.models import Job, Role, Secret, SecretsGroup, SecretsGroupAssociation, Status
-from nautobot.ipam.models import IPAddress, Namespace, Prefix
+from nautobot.extras.choices import JobResultStatusChoices
+from nautobot.extras.models import Job
 
 from nautobot_golden_config_extension_yang import choices, models
+from nautobot_golden_config_extension_yang.tests.integration.lab import (
+    CURRENT,
+    LAB_ENABLED,
+    PREVIOUS,
+    SKIP_REASON,
+    create_lab,
+)
 
-# Must match lab/topology.clab.yml: srl1 runs the previous tag, srl2 the current one.
-CURRENT = os.getenv("SRL_TAG", "26.7.2")
-PREVIOUS = os.getenv("SRL_TAG_PREVIOUS", "25.10.5")
-NODES = {"srl1": ("172.24.24.11/24", PREVIOUS), "srl2": ("172.24.24.12/24", CURRENT)}
 NTP_KEYS = "openconfig-system:system/ntp/ntp-keys"
 
 
-def lab_secrets_group():
-    """A Secrets Group reading the lab credentials from environment variables."""
-    secrets_group = SecretsGroup.objects.create(name="YANG Lab Credentials")
-    for secret_type, variable in (
-        (SecretsGroupSecretTypeChoices.TYPE_USERNAME, "NAUTOBOT_YANG_LAB_USERNAME"),
-        (SecretsGroupSecretTypeChoices.TYPE_PASSWORD, "NAUTOBOT_YANG_LAB_PASSWORD"),
-    ):
-        secret = Secret.objects.create(
-            name=variable, provider="environment-variable", parameters={"variable": variable}
-        )
-        SecretsGroupAssociation.objects.create(
-            secrets_group=secrets_group,
-            secret=secret,
-            secret_type=secret_type,
-            access_type=SecretsGroupAccessTypeChoices.TYPE_GENERIC,
-        )
-    return secrets_group
-
-
-@unittest.skipUnless(os.getenv("GC_EXTENSION_YANG_LAB") == "1", "Set GC_EXTENSION_YANG_LAB=1 to run lab tests.")
+@unittest.skipUnless(LAB_ENABLED, SKIP_REASON)
 class DiscoverSchemasLabTest(TransactionTestCase):
     """Discover both lab releases over NETCONF and gNMI through the job."""
 
     def setUp(self):
         super().setUp()
-        active = Status.objects.get(name="Active")
-        device_ct = ContentType.objects.get_for_model(Device)
-        location_type = LocationType.objects.create(name="Lab")
-        location_type.content_types.add(device_ct)
-        location = Location.objects.create(name="YANG Lab", location_type=location_type, status=active)
-        manufacturer = Manufacturer.objects.create(name="Nokia")
-        device_type = DeviceType.objects.create(manufacturer=manufacturer, model="7220 IXR-D2L")
-        role = Role.objects.create(name="Lab Router")
-        role.content_types.add(device_ct)
-        self.platform = Platform.objects.create(
-            name="Nokia SR Linux", manufacturer=manufacturer, network_driver="nokia_srl"
-        )
-        secrets_group = lab_secrets_group()
-        namespace = Namespace.objects.get(name="Global")
-        Prefix.objects.create(prefix="172.24.24.0/24", namespace=namespace, status=active)
-        self.versions = {}
-        for name, (address, version) in NODES.items():
-            self.versions[version] = SoftwareVersion.objects.create(
-                platform=self.platform, version=version, status=active
-            )
-            device = Device.objects.create(
-                name=name,
-                location=location,
-                device_type=device_type,
-                role=role,
-                platform=self.platform,
-                status=active,
-                secrets_group=secrets_group,
-                software_version=self.versions[version],
-            )
-            device.primary_ip4 = IPAddress.objects.create(address=address, namespace=namespace, status=active)
-            device.save()
+        self.platform, self.versions, _devices = create_lab()
         get_user_model().objects.create_superuser(username="test-user")
         self.job = Job.objects.get(job_class_name="DiscoverSchemas")
         self.job.enabled = True

@@ -91,15 +91,22 @@ class NetconfAdapter:
                 return None
 
     def get_config(self, paths_: list[CanonicalPath]) -> RawResponse:
-        """Get the running configuration for all paths with one subtree-filtered `get-config`."""
+        """Get the running configuration with one subtree-filtered `get-config` per path, on one session.
+
+        One filter for all paths would be one request, but SR Linux answers a filter with an empty `<data>` when
+        any of its selection nodes matches nothing, losing the paths that do match. The replies are returned
+        inside one `<replies>` element and merged against the schema by `normalize.response_tree`.
+        """
         if self._namespaces is None:
             self.discover()
-        # A complete `<filter>` element, because paths from several modules give several roots.
-        subtree = paths.to_netconf_subtree(paths_, self._namespaces)
-        filter_ = f'<filter xmlns="{NETCONF_BASE_NS}" type="subtree">{subtree}</filter>'
+        replies = []
         with self._session() as session:
-            reply = session.get_config(source="running", filter=filter_)
-        return RawResponse(encoding="xml", data=reply.data_xml.encode())
+            for path in paths_:
+                # A complete `<filter>` element, so the subtree keeps its module namespaces.
+                subtree = paths.to_netconf_subtree([path], self._namespaces)
+                filter_ = f'<filter xmlns="{NETCONF_BASE_NS}" type="subtree">{subtree}</filter>'
+                replies.append(_without_declaration(session.get_config(source="running", filter=filter_).data_xml))
+        return RawResponse(encoding="xml", data=f"<replies>{''.join(replies)}</replies>".encode())
 
     def set_config(self, changes: list[Change], dry_run: bool = True) -> SetResult:
         """Apply `changes` through the candidate datastore with a confirmed commit (RFC 6241 sections 8.3, 8.4).
@@ -135,3 +142,8 @@ class NetconfAdapter:
                 session.discard_changes()
                 raise
         return SetResult(dry_run=False, payload=payload, committed=True, detail="Confirmed commit completed.")
+
+
+def _without_declaration(xml: str) -> str:
+    """`xml` without its `<?xml ...?>` declaration, so several replies can share one document."""
+    return xml.split("?>", 1)[1] if xml.lstrip().startswith("<?xml") else xml

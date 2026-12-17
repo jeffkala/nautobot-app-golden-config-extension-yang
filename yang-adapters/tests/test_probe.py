@@ -23,6 +23,15 @@ class TestHasData(unittest.TestCase):
         cases = (
             ("netconf empty data", RawResponse("xml", NETCONF_EMPTY.encode()), False),
             ("netconf with config", RawResponse("xml", NETCONF_SET.encode()), True),
+            # `NetconfAdapter` wraps its per-path replies in one `<replies>` element.
+            ("netconf replies all empty", RawResponse("xml", f"<replies>{NETCONF_EMPTY}</replies>".encode()), False),
+            (
+                "netconf replies one set",
+                RawResponse("xml", f"<replies>{NETCONF_EMPTY}{NETCONF_SET}</replies>".encode()),
+                True,
+            ),
+            ("restconf no tree", RawResponse("json", b"[]"), False),
+            ("restconf tree", RawResponse("json", json.dumps([{"lab-sys:system": {"hostname": "a"}}]).encode()), True),
             ("gnmi without update", gnmi(), False),
             ("gnmi empty value", gnmi({}), False),
             ("gnmi leaf value", gnmi("Authorized"), True),

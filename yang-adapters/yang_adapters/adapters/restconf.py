@@ -73,11 +73,12 @@ class RestconfAdapter:
         return None
 
     def get_config(self, paths_: list[CanonicalPath]) -> RawResponse:
-        """Get configuration (no state) for each path and return one RFC 7951 tree.
+        """Get configuration (no state) for each path and return the RFC 7951 trees, one per path with data.
 
-        A path the server has no data for (404) is left out, the same as an empty NETCONF or gNMI reply.
+        A path the server has no data for (404) is left out, the same as an empty NETCONF or gNMI reply. The trees
+        are merged against the schema by `normalize.response_tree`.
         """
-        tree: dict = {}
+        trees = []
         for path in paths_:
             resource = normalize.canonical_to_restconf(path, root="/data") + "?content=config"
             try:
@@ -87,8 +88,8 @@ class RestconfAdapter:
                     continue
                 raise
             if reply:
-                normalize.merge(tree, normalize.embed(json.loads(reply), path))
-        return RawResponse(encoding="json", data=json.dumps(tree, sort_keys=True).encode())
+                trees.append(normalize.embed(json.loads(reply), path))
+        return RawResponse(encoding="json", data=json.dumps(trees, sort_keys=True).encode())
 
     def set_config(self, changes: list[Change], dry_run: bool = True) -> SetResult:
         """Apply `changes` in one YANG Patch; with `dry_run`, or without changes, only return the patch."""

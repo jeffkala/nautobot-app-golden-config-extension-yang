@@ -19,6 +19,7 @@ security_baseline:
   login_banner: "Authorized access only."
   ntp:
     enabled: true
+    network_instance: "mgmt"
     servers:
       - {address: "192.0.2.1", key_id: 1}
     keys:

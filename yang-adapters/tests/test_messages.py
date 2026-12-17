@@ -60,7 +60,10 @@ class DescribeTest(unittest.TestCase):
             ),
             ({"mode": "fast"}, 'leaf `mode` under `/system`: expected one of strict, loose, got "fast".'),
             ({"uptime": 4}, "leaf `uptime` under `/system`: it is read-only state data and cannot be configured."),
-            ({"hostnam": "a"}, "`hostnam` is not part of `/system` in this schema set; check the spelling."),
+            (
+                {"hostnam": "a"},
+                "`hostnam` is not part of `/system` in this schema set; check the spelling, or whether this software version supports it.",
+            ),
         )
         for system, expected in cases:
             with self.subTest(expected=expected):

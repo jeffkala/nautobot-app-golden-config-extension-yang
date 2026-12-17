@@ -93,7 +93,7 @@ class RemediationTest(TransactionTestCase):
     def test_plan_groups_changes_and_skips_unsafe_rules(self, _catalog):
         plan = plan_device(self.device)
         self.assertEqual(plan.skipped.keys(), {"aaa"})
-        self.assertIn("masked secrets", plan.skipped["aaa"])
+        self.assertIn("masked values", plan.skipped["aaa"])
         (transaction,) = plan.transactions
         self.assertEqual((transaction.protocol, transaction.features), ("gnmi", ["ntp"]))
         # A container is replaced as a whole at the rule path.

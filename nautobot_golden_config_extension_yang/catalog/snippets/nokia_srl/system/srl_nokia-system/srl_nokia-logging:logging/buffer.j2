@@ -1,20 +1,20 @@
-{#- Control `buffered-logging`: local log buffers, including SR Linux's factory `messages` and `system` buffers. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
-{%- set baseline = config_context.security_baseline | default({}) %}
-{%- set buffers = baseline.logging_buffers | default([]) %}
-{%- if buffers %}
+{# Control `buffered-logging`: local log buffers, including SR Linux's factory `messages` and `system` buffers. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
+{% set baseline = config_context.security_baseline | default({}) %}
+{% set buffers = baseline.logging_buffers | default([]) %}
+{% if buffers %}
 srl_nokia-logging:buffer:
-{%- for buffer in buffers %}
+{% for buffer in buffers %}
   - buffer-name: "{{ buffer.name }}"
-{%- if buffer.rotate is defined %}
+{% if buffer.rotate is defined %}
     rotate: {{ buffer.rotate }}
-{%- endif %}
-{%- if buffer.size is defined %}
+{% endif %}
+{% if buffer.size is defined %}
     size: "{{ buffer.size }}"
-{%- endif %}
+{% endif %}
     facility:
-{%- for facility in buffer.facilities %}
+{% for facility in buffer.facilities %}
       - facility-name: "{{ facility.name }}"
         priority: {match-above: "{{ facility.match_above }}"}
-{%- endfor %}
-{%- endfor %}
-{%- endif %}
+{% endfor %}
+{% endfor %}
+{% endif %}

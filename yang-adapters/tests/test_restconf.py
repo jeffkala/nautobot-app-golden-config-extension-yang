@@ -57,7 +57,7 @@ class TestRestconfAdapter(unittest.TestCase):
         urlopen.side_effect = reply
         response = self.adapter.get_config(["lab-sys:system/ntp", "lab-sys:system/lab-log:logging"])
         self.assertEqual(response.encoding, "json")
-        self.assertEqual(json.loads(response.data), {"lab-sys:system": {"ntp": {"enabled": True}}})
+        self.assertEqual(json.loads(response.data), [{"lab-sys:system": {"ntp": {"enabled": True}}}])
         self.assertEqual(
             [call.args[0].full_url for call in urlopen.call_args_list],
             [

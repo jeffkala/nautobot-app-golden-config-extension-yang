@@ -1,5 +1,5 @@
-{#- Control `http-management-disabled`: plain HTTP JSON-RPC on the mgmt network instance. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
-{%- set baseline = config_context.security_baseline | default({}) %}
-{%- if baseline.json_rpc_http is defined %}
+{# Control `http-management-disabled`: plain HTTP JSON-RPC on the mgmt network instance. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
+{% set baseline = config_context.security_baseline | default({}) %}
+{% if baseline.json_rpc_http is defined %}
 srl_nokia-json-rpc:admin-state: "{{ baseline.json_rpc_http }}"
-{%- endif %}
+{% endif %}

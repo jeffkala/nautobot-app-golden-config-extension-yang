@@ -85,17 +85,8 @@ def embed(document: Mapping, path: CanonicalPath | str) -> dict:
     return value
 
 
-def merge(target: dict, source: Mapping) -> None:
-    """Merge RFC 7951 tree `source` into `target`, container by container."""
-    for key, value in source.items():
-        if isinstance(value, dict) and isinstance(target.get(key), dict):
-            merge(target[key], value)
-        else:
-            target[key] = value
-
-
-def _gnmi_tree(reply: Mapping, requested: Iterable[CanonicalPath | str]) -> dict:
-    """Assemble gNMI GetResponse updates (`path`, `val`) into one RFC 7951 tree.
+def _gnmi_documents(reply: Mapping, requested: Iterable[CanonicalPath | str]) -> list[dict]:
+    """Turn each gNMI GetResponse update (`path`, `val`) into an RFC 7951 tree rooted at the top of the schema.
 
     Servers may leave the first element unqualified. Its module comes from the requested path with the same
     first node and gNMI origin (`origin` on the notification, set by `GnmiAdapter`), so `openconfig-system:system`
@@ -105,7 +96,7 @@ def _gnmi_tree(reply: Mapping, requested: Iterable[CanonicalPath | str]) -> dict
     for path in requested:
         first = paths.parse(path)[0]
         modules.setdefault((paths.default_gnmi_origin(path) or "", first.name), first.module)
-    tree: dict = {}
+    documents = []
     for notification in reply.get("notification") or []:
         origin = notification.get("origin") or ""
         for update in notification.get("update") or []:
@@ -117,14 +108,21 @@ def _gnmi_tree(reply: Mapping, requested: Iterable[CanonicalPath | str]) -> dict
             value = update.get("val")
             if segments[-1].keys and isinstance(value, dict):
                 value = [{**dict(segments[-1].keys), **value}]
-            merge(tree, embed({top_level_key(text): value}, text))
-    return tree
+            documents.append(embed({top_level_key(text): value}, text))
+    return documents
 
 
-def _xml_children(xml: bytes | str) -> str:
-    """The children of a NETCONF `<data>` reply, serialized as sibling elements."""
+def xml_documents(xml: bytes | str) -> list[str]:
+    """The children of each NETCONF `<data>` reply, serialized as sibling elements, one string per reply.
+
+    `xml` is one `<data>` element, or several inside any wrapper element (`NetconfAdapter` sends one request
+    per path).
+    """
     root = xmlsafe.fromstring(xml)
-    return "".join(etree.tostring(child, encoding="unicode") for child in root)
+    replies = [root] if etree.QName(root).localname == "data" else list(root)
+    return [
+        text for reply in replies if (text := "".join(etree.tostring(child, encoding="unicode") for child in reply))
+    ]
 
 
 def _drop_state(trees: list) -> list:
@@ -150,12 +148,35 @@ def _drop_state(trees: list) -> list:
     return kept
 
 
-def _normalized(compiled: CompiledSchema, data: str, fmt: str, strip_defaults: bool) -> dict:
-    """Parse `data` against the schema, drop state, and print it back as RFC 7951 JSON."""
+def _parsed(compiled: CompiledSchema, data: str, fmt: str):
     try:
-        top = compiled.context.parse_data_mem(data, fmt, parse_only=True, json_string_datatypes=fmt == "json")
+        return compiled.context.parse_data_mem(data, fmt, parse_only=True, json_string_datatypes=fmt == "json")
     except libyang.LibyangError as error:
         raise NormalizeError(str(error)) from error
+
+
+def _merged(compiled: CompiledSchema, documents: list[str], fmt: str):
+    """Parse each document and merge them into one data tree; libyang merges list entries by key."""
+    top = None
+    for data in documents:
+        tree = _parsed(compiled, data, fmt)
+        if tree is None:
+            continue
+        if top is None:
+            top = tree
+            continue
+        try:
+            # `destruct` hands the source's nodes to `top`, so the source is never freed separately.
+            top.merge(tree, with_siblings=True, destruct=True)
+        except libyang.LibyangError as error:
+            top.free()
+            raise NormalizeError(str(error)) from error
+    return top
+
+
+def _normalized(compiled: CompiledSchema, data: str | list[str], fmt: str, strip_defaults: bool) -> dict:
+    """Parse `data` (one document, or several to merge) against the schema, drop state, and print RFC 7951 JSON."""
+    top = _merged(compiled, [data] if isinstance(data, str) else data, fmt)
     if top is None:
         return {}
     try:
@@ -213,13 +234,17 @@ def response_tree(compiled: CompiledSchema, response: RawResponse, requested: It
 
     Defaults are stripped per rule later, by `normalize_document`.
     """
+    # Replies to different paths are parsed separately and merged by libyang, which merges list entries by key.
     if response.encoding == "xml":
-        children = _xml_children(response.data)
-        return _normalized(compiled, children, "xml", strip_defaults=False) if children else {}
+        documents = xml_documents(response.data)
+        return _normalized(compiled, documents, "xml", strip_defaults=False) if documents else {}
     if response.encoding == "json":
-        # Already one RFC 7951 tree (RESTCONF replies assembled by the adapter).
-        return normalize_tree(compiled, json.loads(response.data), strip_defaults=False)
-    return normalize_tree(compiled, _gnmi_tree(json.loads(response.data), requested), strip_defaults=False)
+        # A list of RFC 7951 trees, one per path (RESTCONF), or one tree.
+        trees = json.loads(response.data)
+    else:
+        trees = _gnmi_documents(json.loads(response.data), requested)
+    documents = [json.dumps(tree) for tree in (trees if isinstance(trees, list) else [trees]) if tree]
+    return _normalized(compiled, documents, "json", strip_defaults=False) if documents else {}
 
 
 # Leaf names treated as secrets by default: devices return them hashed or not at all, so only whether they are

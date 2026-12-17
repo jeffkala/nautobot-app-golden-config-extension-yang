@@ -1,11 +1,12 @@
-{#- Control `ntp-authentication`: NTP keys; key values are compared as set or not set. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
-{%- set baseline = config_context.security_baseline | default({}) %}
-{%- set keys = (baseline.ntp | default({}))["keys"] | default([]) %}
-{%- if keys %}
+{# Control `ntp-authentication`: NTP keys; key values are compared as set or not set. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
+{% set baseline = config_context.security_baseline | default({}) %}
+{# `ntp.keys` would be the mapping's `keys` method, so the list is read with `get`. #}
+{% set keys = (baseline.ntp | default({})).get("keys") or [] %}
+{% if keys %}
 openconfig-system:ntp-keys:
   ntp-key:
-{%- for key in keys %}
+{% for key in keys %}
     - key-id: {{ key.id }}
       config: {key-id: {{ key.id }}, key-type: "{{ key.type }}", key-value: "<masked>"}
-{%- endfor %}
-{%- endif %}
+{% endfor %}
+{% endif %}

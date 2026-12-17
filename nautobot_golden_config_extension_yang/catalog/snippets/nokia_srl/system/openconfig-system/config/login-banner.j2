@@ -1,5 +1,5 @@
-{#- Control `login-banner`: login banner. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
-{%- set baseline = config_context.security_baseline | default({}) %}
-{%- if baseline.login_banner is defined %}
+{# Control `login-banner`: login banner. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
+{% set baseline = config_context.security_baseline | default({}) %}
+{% if baseline.login_banner is defined %}
 openconfig-system:login-banner: {{ baseline.login_banner | tojson }}
-{%- endif %}
+{% endif %}

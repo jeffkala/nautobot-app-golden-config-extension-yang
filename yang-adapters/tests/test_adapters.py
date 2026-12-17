@@ -95,16 +95,29 @@ class TestNetconfAdapter(unittest.TestCase):
     @mock.patch("yang_adapters.adapters.netconf.manager.connect")
     def test_get_config_discovers_namespaces_then_filters(self, connect):
         discovery_session = _netconf_session(get_xml=self.yang_library)
-        config_session = _netconf_session(get_config_xml="<data/>")
+        config_session = _netconf_session(get_config_xml='<?xml version="1.0"?><data/>')
         connect.side_effect = [discovery_session, config_session]
-        response = self.adapter.get_config(["srl_nokia-system:system/srl_nokia-ntp:ntp"])
-        config_session.get_config.assert_called_once_with(
-            source="running",
-            filter='<filter xmlns="urn:ietf:params:xml:ns:netconf:base:1.0" type="subtree">'
-            '<system xmlns="urn:nokia.com:srlinux:general:system"><ntp xmlns="urn:nokia.com:srlinux:linux:ntp"/></system>'
-            "</filter>",
+        response = self.adapter.get_config(
+            ["srl_nokia-system:system/srl_nokia-ntp:ntp", "srl_nokia-system:system/name"]
         )
-        self.assertEqual((response.encoding, response.data), ("xml", b"<data/>"))
+        # One request per path on one session: SR Linux empties a whole reply when one selection node is unset.
+        self.assertEqual(
+            config_session.get_config.call_args_list,
+            [
+                mock.call(
+                    source="running",
+                    filter='<filter xmlns="urn:ietf:params:xml:ns:netconf:base:1.0" type="subtree">'
+                    '<system xmlns="urn:nokia.com:srlinux:general:system"><ntp xmlns="urn:nokia.com:srlinux:linux:ntp"/>'
+                    "</system></filter>",
+                ),
+                mock.call(
+                    source="running",
+                    filter='<filter xmlns="urn:ietf:params:xml:ns:netconf:base:1.0" type="subtree">'
+                    '<system xmlns="urn:nokia.com:srlinux:general:system"><name/></system></filter>',
+                ),
+            ],
+        )
+        self.assertEqual((response.encoding, response.data), ("xml", b"<replies><data/><data/></replies>"))
 
     @mock.patch("yang_adapters.adapters.netconf.manager.connect")
     def test_fetch_schema(self, connect):

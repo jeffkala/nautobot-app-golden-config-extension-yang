@@ -141,6 +141,65 @@ class NormalizeTest(unittest.TestCase):
             normalize.normalize_tree(self.compiled, {"lab-sys:system": {"mtu": "not a number"}})
 
 
+# One configuration as separate replies, one per requested path: the hostname and two entries of one list.
+PER_PATH = [
+    "lab-sys:system/hostname",
+    "lab-sys:system/ntp/server[address=192.0.2.1]",
+    "lab-sys:system/ntp/server[address=192.0.2.2]",
+]
+PER_PATH_XML = (
+    "<replies>"
+    '<data xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><system xmlns="urn:lab:sys"><hostname>leaf1</hostname>'
+    "</system></data>"
+    '<data xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><system xmlns="urn:lab:sys"><ntp><server>'
+    "<address>192.0.2.1</address><prefer>true</prefer></server></ntp></system></data>"
+    '<data xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><system xmlns="urn:lab:sys"><ntp><server>'
+    "<address>192.0.2.2</address></server></ntp></system></data>"
+    "</replies>"
+)
+PER_PATH_GNMI = {
+    "notification": [
+        {"timestamp": 1, "update": [{"path": "lab-sys:system/hostname", "val": "leaf1"}]},
+        {"timestamp": 1, "update": [{"path": "lab-sys:system/ntp/server[address=192.0.2.1]", "val": {"prefer": True}}]},
+        {"timestamp": 1, "update": [{"path": "lab-sys:system/ntp/server[address=192.0.2.2]", "val": {}}]},
+    ]
+}
+PER_PATH_RESTCONF = [
+    {"lab-sys:system": {"hostname": "leaf1"}},
+    {"lab-sys:system": {"ntp": {"server": [{"address": "192.0.2.1", "prefer": True}]}}},
+    {"lab-sys:system": {"ntp": {"server": [{"address": "192.0.2.2"}]}}},
+]
+PER_PATH_EXPECTED = {
+    "lab-sys:system": {
+        "hostname": "leaf1",
+        "ntp": {"server": [{"address": "192.0.2.1", "prefer": True}, {"address": "192.0.2.2"}]},
+    }
+}
+
+
+class PerPathRepliesTest(unittest.TestCase):
+    """Replies to separate paths merge against the schema: entries of one list from different replies all stay."""
+
+    def setUp(self):
+        self.compiled = schema.compile_modules({"lab-sys": SYS, "lab-log": LOG}, {"lab-sys": [], "lab-log": []})
+        self.addCleanup(self.compiled.close)
+
+    def test_every_encoding_merges_to_the_same_tree(self):
+        for response in (
+            RawResponse("xml", PER_PATH_XML.encode()),
+            RawResponse("json_ietf", json.dumps(PER_PATH_GNMI).encode()),
+            RawResponse("json", json.dumps(PER_PATH_RESTCONF).encode()),
+        ):
+            with self.subTest(encoding=response.encoding):
+                tree = normalize.response_tree(self.compiled, response, PER_PATH)
+                self.assertEqual(normalize.normalize_tree(self.compiled, tree), PER_PATH_EXPECTED)
+
+    def test_replies_without_data_are_skipped(self):
+        empty = '<data xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"/>'
+        response = RawResponse("xml", f"<replies>{empty}{empty}</replies>".encode())
+        self.assertEqual(normalize.response_tree(self.compiled, response, PER_PATH), {})
+
+
 class PathDocumentTest(unittest.TestCase):
     TREE = EXPECTED
 

@@ -503,6 +503,8 @@ In-scope modules are those named in catalog paths, plus their deviation modules 
 - Changes are grouped per protocol and gNMI origin. gNMI applies a group as one SetRequest, which servers apply atomically. NETCONF locks and clears the candidate, edits each change in (`replace`, or `remove` for deletes), validates, commits with a confirm timeout, reads the changed roots back over the session and only then confirms; any error cancels the pending commit and discards the candidate.
 - A dry run (the default) shows every payload in the job log and as a file, with a digest of all payloads. A push requires both an approved run (the job checks that its Scheduled Job has an approved approval workflow, so removing the workflow definition does not remove the gate) and the dry run's digest, so the push applies exactly the payloads that were reviewed and approved.
 
+**Lab evidence (SR Linux 26.7.2, srl2, under a checkpoint):** One gNMI SetRequest with 8 changes across native and OpenConfig paths applied, and all 8 controls became compliant; SR Linux accepts mixed origins in a Set, although it rejects them in a Get. The same 8 changes as one NETCONF confirmed commit applied the same way. A transaction that failed the device's leafref validation, over gNMI and over NETCONF, left every compliance result unchanged, and the next NETCONF push succeeded, so the candidate lock was released. The lab integration tests (`tests/integration/test_compliance_lab.py`) repeat this over gNMI and over NETCONF, with backups read over the same protocol, and check that a hardened node has no false positives. Remediation plans from Golden Config's stored compliance results, so they must be current: run backup and compliance before the dry run.
+
 **Consequences:** A device whose rules span protocols or gNMI origins gets one transaction per group; a failure stops the device's later groups, and earlier groups stay applied. YANG remediation is an upstream candidate for Golden Config's config plans once they support `yang` rules (ADR-0008).
 
 ## ADR-0038: RESTCONF adapter on the standard library, with YANG Patch
@@ -522,3 +524,17 @@ In-scope modules are those named in catalog paths, plus their deviation modules 
 Path suggestions (Q5) are the CLI-to-Path Finder's ranking (ADR-0034): relevance first, then verified, then OpenConfig.
 
 **Consequences:** RESTCONF works without new dependencies. Its first live test will be on a platform outside v1's SR Linux scope.
+
+## ADR-0039: NETCONF reads one path per request; per-path replies merge through libyang
+
+**Status:** Accepted
+
+**Context:** The lab integration tests found that SR Linux answers a NETCONF subtree filter with an empty `<data>` when any selection node in it matches nothing, so the paths that do match are lost too (RFC 6241 section 6 returns them). With one filter for every rule path, a rule whose path is unset on the device, such as a leaf at its default, made other rules' backups empty and their results false positives. Separately, the RESTCONF adapter and the gNMI reply assembly merged per-path documents with a dict merge that replaced lists, so two paths into different entries of one list kept only the last.
+
+**Decision:**
+
+- `NetconfAdapter.get_config` sends one `get-config` per path on one session and returns the replies inside one `<replies>` element. The remediation read-back uses the same method.
+- `normalize.response_tree` parses each reply (NETCONF `<data>`, gNMI update, RESTCONF document) separately and merges the data trees with libyang (`lyd_merge_siblings`), which merges list entries by key. `RestconfAdapter.get_config` returns its per-path documents as a JSON list for this; the schema-unaware `normalize.merge` is removed.
+- `probe.has_data` reads the wrapped NETCONF replies and RESTCONF's document list.
+
+**Consequences:** A NETCONF backup costs one RPC per rule path on an open session, which is small next to the SSH session setup. Replies with list entries spread over several paths merge correctly for every protocol; `tests/test_normalize.py` checks the same configuration as per-path replies in all three encodings.

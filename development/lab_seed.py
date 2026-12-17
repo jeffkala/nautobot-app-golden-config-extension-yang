@@ -28,6 +28,7 @@ from django.contrib.auth import get_user_model  # noqa: E402
 from django.contrib.auth.models import Group  # noqa: E402
 from django.contrib.contenttypes.models import ContentType  # noqa: E402
 from django.db import transaction  # noqa: E402
+from django.db.models import Max  # noqa: E402
 from nautobot.dcim.choices import InterfaceTypeChoices  # noqa: E402
 from nautobot.dcim.models import (  # noqa: E402
     Device,
@@ -87,7 +88,7 @@ REPOSITORIES = {
 SOT_QUERY_NAME = "YANG Lab SoT"
 SOT_QUERY = """query ($device_id: ID!) {
   device(id: $device_id) {
-    name
+    hostname: name
     config_context
     location { name }
     platform { network_driver }
@@ -229,14 +230,18 @@ def _create_golden_config(location, platform):
 
 def _create_approval_workflow():
     """Hold "Remediate YANG Drift" pushes for one approval from the lab approvers (every superuser)."""
-    approvers = _ensure(Group, {"name": APPROVERS})
+    # Django's auth Group is not a Nautobot model, so it has no `validated_save`.
+    approvers, _ = Group.objects.get_or_create(name=APPROVERS)
     approvers.user_set.add(*get_user_model().objects.filter(is_superuser=True))
+    scheduled_job_type = ContentType.objects.get_for_model(ScheduledJob)
+    # Weights are unique per model; Nautobot ships an example definition, so take the next free weight.
+    highest = ApprovalWorkflowDefinition.objects.filter(model_content_type=scheduled_job_type).aggregate(Max("weight"))
     definition = _ensure(
         ApprovalWorkflowDefinition,
         {"name": APPROVAL_WORKFLOW},
-        model_content_type=ContentType.objects.get_for_model(ScheduledJob),
+        model_content_type=scheduled_job_type,
         model_constraints={"job_model__job_class_name": "RemediateYangDrift"},
-        weight=100,
+        weight=(highest["weight__max"] or 0) + 10,
     )
     _ensure(
         ApprovalWorkflowStageDefinition,

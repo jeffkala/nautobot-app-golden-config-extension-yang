@@ -1,0 +1,27 @@
+{# Native SR Linux NTP, for a rule on `srl_nokia-system:system/srl_nokia-ntp:ntp`: the same `security_baseline.ntp` data as the OpenConfig NTP snippets. Key values are compared as set or not set. #}
+{% set baseline = config_context.security_baseline | default({}) %}
+{% set ntp = baseline.ntp | default({}) %}
+{# `ntp.keys` would be the mapping's `keys` method, so the list is read with `get`. #}
+{% set ntp_keys = ntp.get("keys") or [] %}
+{% if ntp %}
+srl_nokia-ntp:ntp:
+  admin-state: "{{ 'enable' if ntp.enabled | default(true) else 'disable' }}"
+{% if ntp.network_instance is defined %}
+  network-instance: "{{ ntp.network_instance }}"
+{% endif %}
+{% if ntp_keys %}
+  ntp-key:
+{% for key in ntp_keys %}
+    - {key-id: {{ key.id }}, key-type: "{{ key.type }}", key-value: "<masked>"}
+{% endfor %}
+{% endif %}
+{% if ntp.servers | default([]) %}
+  server:
+{% for server in ntp.servers %}
+    - address: "{{ server.address }}"
+{% if server.key_id is defined %}
+      key-id: {{ server.key_id }}
+{% endif %}
+{% endfor %}
+{% endif %}
+{% endif %}

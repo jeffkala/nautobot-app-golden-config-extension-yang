@@ -1,6 +1,6 @@
-{#- Control `aaa-login`: login authentication methods, in order. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
-{%- set baseline = config_context.security_baseline | default({}) %}
-{%- set methods = (baseline.aaa | default({})).authentication_methods | default([]) %}
-{%- if methods %}
+{# Control `aaa-login`: login authentication methods, in order. Renders the RESTCONF document for the rule path from the `security_baseline` config context. #}
+{% set baseline = config_context.security_baseline | default({}) %}
+{% set methods = (baseline.aaa | default({})).authentication_methods | default([]) %}
+{% if methods %}
 openconfig-system:authentication-method: {{ methods | tojson }}
-{%- endif %}
+{% endif %}
