@@ -1,6 +1,6 @@
 # SPEC — Model-Driven Compliance for Nautobot (`nautobot-app-golden-config-extension-yang`)
 
-Status: Draft v0.8 · Owner: TBD · Last updated: 2026-12-16
+Status: Draft v0.9 · Owner: TBD · Last updated: 2026-12-17
 
 **Must-haves (ADR-0011):** the operator problems reported in RFC 9968 (IAB NEMOPS workshop, May 2026) are v1 requirements, listed as MH-1 to MH-9 in section 15. A phase is not done until its must-have acceptance tests pass.
 
@@ -20,31 +20,33 @@ Status: Draft v0.8 · Owner: TBD · Last updated: 2026-12-16
 
 **Cookiecutter inputs:** GitHub org `jeffkala` · author `Jeff Kala` · email `jeff.l.kala@gmail.com` · license `Apache-2.0` · app name/slug per the naming table · min Nautobot `3.2.11`.
 
-**Guiding rule (ADR-0009):** Golden Config is a hard dependency. Reuse GC for everything it already does; this app implements only YANG-specific parts. Generic improvements (path matching, per-rule config type, normalization hook) go upstream to GC (ADR-0008), not into this app.
+**Guiding principle (ADR-0042):** make YANG accessible to an organization: robust, but never overwhelming. A Golden Config user recognizes every workflow, and a new model, page, job or setting is built only when it names a user problem GC cannot solve.
+
+**Guiding rule (ADR-0009):** Golden Config is a hard dependency. Reuse GC for everything it already does (models, forms, jobs, hooks, Git loaders), even when the fit is not perfect; this app implements only YANG-specific parts. Generic improvements (path matching, per-rule config type, normalization hook, drift acceptance) go upstream to GC (ADR-0008), not into this app. The app depends on released GC only; draft PR nautobot/nautobot-app-golden-config#1185 is not relied on (ADR-0043).
 
 ## 1. Purpose
 
 Make model-driven (YANG) configuration compliance and remediation practical in Nautobot by extending Golden Config (GC), without requiring users to write YANG, manage per-vendor model repositories, or tolerate noisy diffs.
 
-The app discovers which YANG modules each software version actually supports, lets users **adopt** modules, lets users point GC compliance rules at **YANG paths**, and compares normalized structured data (backup vs intended) on those paths.
+The app discovers which YANG modules and protocols each software version actually supports, lets users point GC compliance rules at **YANG paths**, and compares normalized structured data (backup vs intended) on those paths, using GC's own jobs, forms and remediation.
 
 ## 2. Goals and non-goals
 
 ### Goals
-- Discover YANG module sets per **SoftwareVersion + protocol** and store them deduplicated.
-- Let users adopt, ignore, and review modules; only adopted modules' paths are usable in rules.
-- Extend GC `ComplianceRule` with a YANG path, protocol, and gNMI origin. GC `ComplianceFeature` stays the vendor-neutral concept; rules stay per platform.
-- Retrieve config for adopted paths over gNMI and NETCONF, normalize to RFC 7951 JSON with libyang, and run GC compliance on it.
-- Validate rendered intended JSON against the device's exact schema before compliance.
+- Discover, per **SoftwareVersion** (optionally per DeviceType), which management protocols answer and which YANG modules the chosen protocol advertises; store one schema per version and only the sources the rules need (ADR-0044).
+- YANG rules are plain GC `ComplianceRule`s (config type JSON, custom compliance on, canonical path in `match_config`); GC `ComplianceFeature` stays the vendor-neutral concept (ADR-0043).
+- Retrieve config for rule paths over gNMI, NETCONF or RESTCONF through GC's backup job, normalize to RFC 7951 JSON with libyang, and run GC compliance on it.
+- Validate rendered intended JSON against the device's exact schema as part of compliance, with human-readable messages.
 - Show upgrade diffs (paths added/removed/deviated between software versions).
-- Later: remediation via gNMI Set / NETCONF edit-config, scoped to the rule's path.
+- Remediation through GC's custom remediation, config plans and deploy job, pushed with gNMI Set / NETCONF edit-config scoped to the rule's path (ADR-0045).
 - Meet every must-have in section 15 (RFC 9968 operator problems).
 
 ### Non-goals (for now)
 - A general-purpose YANG IDE or full model browser for every vendor model.
 - Operational-state compliance and streaming telemetry.
-- RESTCONF (planned after gNMI and NETCONF; see ADR-0005).
-- Automatic suggestion of rule paths (manual binding first; suggestions later).
+- A second lab platform in v1. RESTCONF is implemented in `yang-adapters` (ADR-0038) and stays: Arista EOS is the expected next platform after SR Linux.
+- Mixing CLI and YANG rules on one platform (v1: a platform is either CLI or YANG; ADR-0043, future item in ADR-0047).
+- Drift acceptance, module adoption, a coverage report page, and per-rule normalization options (ADR-0047).
 - Fetching, compiling, or indexing modules outside the control catalog (section 6.0) in v1.
 - Shipping CIS Benchmark content. The app ships a pack format and mapping tooling; users import content they are licensed to use. STIG-derived packs may be shared.
 
@@ -52,11 +54,9 @@ The app discovers which YANG modules each software version actually supports, le
 
 | Term | Meaning |
 |---|---|
-| Module | A YANG module at a specific revision, stored once by content hash. |
-| SchemaSet | The exact set of modules + enabled features + deviations a device advertises, identified by a fingerprint. |
-| SchemaBinding | Links a SchemaSet to a SoftwareVersion and protocol (optionally DeviceType). |
-| Adoption | A module's status within a SchemaSet: discovered, adopted, ignored. |
-| TrackedPath | A path that a rule uses, with verification status per SchemaSet. |
+| YANG schema | What one SoftwareVersion (optionally DeviceType) supports: the protocols that answered, the chosen protocol, its advertised modules (with features and deviations), compile status, and the verification status of each rule path. |
+| Module | The source of an in-scope YANG module at a specific revision, stored once by content hash. |
+| Rule path | A YANG rule's canonical path, held in GC's `ComplianceRule.match_config`. |
 | Canonical path | A module-qualified schema path, e.g. `openconfig-system:system/ntp`, translated per protocol. |
 
 ## 4. Architecture
@@ -65,73 +65,52 @@ Two packages in one repo (ADR-0006, ADR-0012). The app is the repo root (templat
 
 ```
 yang-adapters (plain Python, no Django)
-├── adapters/        gnmi.py, netconf.py (restconf.py later)
+├── adapters/        gnmi.py, netconf.py, restconf.py
 ├── discovery.py     module-set retrieval, fingerprinting, source fetch
-├── schema.py        libyang context build per SchemaSet, path index
+├── schema.py        libyang context build per YANG schema, path index
 ├── normalize.py     parse any encoding -> RFC 7951 JSON, defaults/order policy
 ├── paths.py         canonical path <-> XPath / gNMI path / RESTCONF URI
 └── diff.py          structured diff helpers
 
 nautobot-app-golden-config-extension-yang (Nautobot 3.x app, min 3.2.11)
-├── models.py        YangModule, SchemaSet, SchemaMember, SchemaBinding,
-│                    ModuleAdoption, TrackedPath, YangRuleExtension
-├── jobs/            discovery, verification probe, structured backup,
-│                    intended validation, (later) remediation
-├── nornir/          tasks + custom dispatcher wrapping yang-adapters
-├── compliance.py    GC custom compliance function for YANG rules
-├── template_content.py  tabs on SoftwareVersion and Device detail pages
+├── models.py        YangSchema, YangModule
+├── jobs.py          Discover YANG Schemas (discovery + rule path verification)
+├── dispatcher.py    GC custom dispatcher: get_config (structured backup), merge_config (push)
+├── compliance.py    GC custom compliance (path selection, validation, normalized compare)
+├── remediation.py   GC custom remediation (JSON change plan)
+├── validators.py    Nautobot custom validator on GC ComplianceRule (path in schema)
+├── template_content.py  YANG tab on SoftwareVersion
 └── api/, ui/, filters, GraphQL
 ```
 
-Dependencies: Python >= 3.11, Nautobot >= 3.2.11 (SoftwareVersion in core), `nautobot-golden-config`, `nautobot-plugin-nornir` (inventory, credentials via Secrets Groups, threading), `libyang` (CESNET Python bindings), `pygnmi`, `ncclient`.
+Dependencies: Python >= 3.11, Nautobot >= 3.2.11 (SoftwareVersion in core), `nautobot-golden-config` (released versions only), `nautobot-plugin-nornir` (inventory, credentials via Secrets Groups, threading), `libyang` (CESNET Python bindings), `pygnmi`, `ncclient`.
 
 ## 5. Data models (Nautobot app)
 
+Two models (ADR-0044). Everything else is Golden Config's.
+
 ```
-YangModule
-  name, revision, namespace, organization (optional)
-  sha256 (unique with name+revision; detect same-revision content changes)
-  source (text or FileProxy attachment) — app-managed storage (ADR-0003)
-  origin: device | public_catalog | uploaded
-
-SchemaSet
-  fingerprint (unique) — hash of sorted (module, revision, features, deviations)
-  protocol: gnmi | netconf | restconf
-  discovered_at, discovered_from (Device FK, nullable)
-  compile_status: ok | missing_imports | error, compile_log
-
-SchemaMember
-  schema_set -> SchemaSet
-  module -> YangModule
-  features (list[str]); deviations -> M2M YangModule
-  is_import_only (bool)
-
-SchemaBinding
+YangSchema
   software_version -> dcim.SoftwareVersion
-  protocol
   device_type -> dcim.DeviceType (nullable, for hardware-specific deviations)
-  schema_set -> SchemaSet
-  unique together: (software_version, protocol, device_type)
+  unique together: (software_version, device_type)
+  protocols (JSON): each protocol tried at discovery and whether it answered
+  protocol: gnmi | netconf | restconf — chosen for reads (gNMI, then NETCONF, then RESTCONF)
+  modules (JSON): the chosen protocol's advertised inventory (name, revision, features,
+    deviations, in_scope, sha256 for in-scope modules)
+  fingerprint — hash of the inventory and in-scope sources
+  compile_status: pending | ok | missing_imports | error, compile_log, missing_imports
+  path_status (JSON): per rule path — status (verified | empty | error), node kind,
+    leaf type, detail, checked at
+  discovered_at, discovered_from (Device FK, nullable)
 
-ModuleAdoption
-  schema_set -> SchemaSet, module -> YangModule
-  status: discovered | adopted | ignored | needs_review
-  adopted_by, adopted_at, note
-  carry-forward: when a new SchemaSet contains the same module+revision for the
-  same platform, copy status; if revision changed, set needs_review and record a path diff
-
-TrackedPath
-  schema_set -> SchemaSet
-  canonical_path, node_kind (container|list|leaf|leaf-list), config (bool)
-  status: advertised | verified | empty | error, last_checked, detail
-
-YangRuleExtension   (one-to-one with GC ComplianceRule; ADR-0004)
-  compliance_rule -> nautobot_golden_config.ComplianceRule (OneToOne)
-  canonical_path, protocol (nullable = platform default), gnmi_origin
-  ignore_paths (list), normalize_options (JSON)
+YangModule   (in-scope sources only; app-managed storage, ADR-0003)
+  name, revision, namespace, organization (optional)
+  sha256 — unique with name+revision; a same-revision content change is a second row
+  source (text)
 ```
 
-Do not store the full compiled path tree in the database. Generate it on demand from the libyang context, or cache it as a JSON file.
+The protocol can be overridden per device in config context (`{"nautobot_golden_config_extension_yang": {"protocol": "netconf"}}`). Do not store the full compiled path tree in the database: compile it on demand from the stored sources and cache it (ADR-0029).
 
 ## 6. Workflows
 
@@ -139,46 +118,51 @@ Do not store the full compiled path tree in the database. Generate it on demand 
 v1 is constrained to a **control catalog** of ~15 security controls (section 13.3).
 
 - **Always full:** the module inventory (names, revisions, features, deviations). It is one cheap call, and fingerprints/upgrade detection need the complete list.
-- **Scoped to the catalog:** source fetching, compilation, adoption UI, path indexing, verification probes, and the tree browser. A module is **in scope** if it contains a catalog control's mapped path, or is imported/augmented/deviated by such a module (transitive closure).
-- Out-of-scope modules are stored as inventory rows only (no source, not compiled). Users can pull a module into scope manually.
-- Expanding the catalog re-runs scoped fetch/compile for existing SchemaSets; no rediscovery needed.
+- **Scoped to the catalog and the rules:** source fetching, compilation, path indexing, verification, and the tree browser. A module is **in scope** if it contains a catalog control's path or a rule path, or is imported/augmented/deviated by such a module (transitive closure). Creating a rule on a path is how a module is pulled into scope (ADR-0032).
+- Out-of-scope modules exist only in the schema's inventory JSON (no source, not compiled).
+- A new rule path outside the stored scope is fetched and compiled by the next discovery.
 
 ### 6.1 Discovery (Phase 1)
-1. Job targets devices (filter by Platform/SoftwareVersion); one representative device per SoftwareVersion+protocol unless forced.
-2. NETCONF: read hello capabilities and `ietf-yang-library` (`/yang-library`, fall back to `/modules-state`); fetch sources via `get-schema` **for in-scope modules only** (section 6.0).
-   gNMI: `Capabilities` gives model name/org/version; resolve sources from public catalogs (OpenConfig public repo, YangModels/yang vendor tree) by name/version.
-3. Build fingerprint; reuse existing SchemaSet if it matches.
-4. Store missing modules by hash; detect same name+revision with different hash and flag.
-5. Compile in-scope modules with libyang (features + deviations applied). On missing imports, try catalog fetch, then mark `missing_imports` with the list.
-6. Create/update SchemaBinding; run adoption carry-forward.
+1. One job, "Discover YANG Schemas", targets devices (filter by Platform/SoftwareVersion); one representative device per SoftwareVersion (and DeviceType when set) unless forced.
+2. Check which protocols answer (capabilities or NETCONF hello only) and choose one: gNMI, then NETCONF, then RESTCONF, unless the device's config context overrides it.
+3. Read the full module inventory over the chosen protocol (NETCONF: `ietf-yang-library`, fall back to `/modules-state`; gNMI: `Capabilities`). Fetch sources **for in-scope modules only** from whichever protocol serves them (on SR Linux, NETCONF `get-schema`), else from public catalogs by name/revision.
+4. Build the fingerprint; skip the fetch when the version's schema has the same inventory and scope.
+5. Store in-scope sources by hash; flag the same name+revision with a different hash (MH-7).
+6. Compile in-scope modules with libyang (features + deviations applied). On missing imports, record them by name.
+7. Verify every rule path of the platform: one config Get per path on the representative device; record verified / empty / error in the schema's path status.
 
-### 6.2 Adoption and browsing (Phase 1)
-- SoftwareVersion detail page gets a "YANG" tab: SchemaSets per protocol, modules with adoption status, search, and a path tree for adopted modules.
-- Bulk adopt/ignore. Upgrade diff view between two SchemaSets.
+### 6.2 Browsing (Phase 1)
+- SoftwareVersion detail page gets a "YANG" tab: protocols that answered and the chosen one, compile status, modules in scope, rule path status, a path browser for in-scope modules, and the upgrade diff against another version.
+- Lists use Nautobot's standard list views and filter drawer; the tab links to them instead of embedding search forms (ADR-0042).
 
-### 6.3 Verification probe (Phase 1)
-- For each TrackedPath, run one config Get against a representative device; set verified / empty / error.
+### 6.3 Verification (Phase 1)
+- Part of discovery (6.1 step 7); there is no separate job.
 
 ### 6.4 Rule authoring (Phase 2)
-- On ComplianceRule create/edit for a YANG rule, pick a path from adopted modules of the platform's SchemaSets (autocomplete). Saved to YangRuleExtension.
-- Enforce: one source path per ComplianceFeature per platform (prevents native/OpenConfig overlap).
+- Rules are created and edited in GC's ComplianceRule form: config type JSON, custom compliance on, canonical path in `match_config` (ADR-0043).
+- A Nautobot custom validator rejects a path that is not in the platform's discovered schemas, with a readable message naming the closest paths (ADR-0046). Unverified paths are allowed and shown as such.
+- The CLI-to-Path Finder links each result to GC's rule add form with the fields filled in.
+- One source path per ComplianceFeature per platform is GC's own `(feature, platform)` uniqueness.
+- The control pack ships as GC properties files in a Git repository, loaded by GC (ADR-0046).
 
 ### 6.5 Structured backup (Phase 2)
-- One Get per device covering all YANG rule paths for its platform (batched).
-- Normalize (section 8) and store where GC expects backup data for JSON rules (see open question Q1).
+- GC's "Backup Configurations" job calls the platform's custom dispatcher `get_config`, which reads every rule path of the platform over the device's protocol (batched where the protocol allows), normalizes (section 8) and returns one RFC 7951 JSON document that GC stores as the device's backup (ADR-0043).
+- If any rule path cannot be read, the device's backup fails with the path named; a partial document would read as compliant.
 
 ### 6.6 Intended validation (Phase 2)
-- Intended JSON per path is produced by **GC's existing intended pipeline** (ADR-0014): GC's GraphQL SoT aggregation query supplies data, and GC-managed Jinja templates render JSON for each YANG rule's path. No new intent store in this app.
-- Validate against the device's SchemaSet with libyang. Translate errors into human messages: "leaf `address` under `/system/ntp/servers/server[address=…]`: expected IP address".
+- Intended JSON is produced by **GC's existing intended pipeline** (ADR-0014): GC's GraphQL SoT aggregation query supplies data, and one GC-managed Jinja template per network driver renders the device's whole JSON document, including one snippet per control. No new intent store in this app.
+- Validation runs inside compliance (6.7) against the device's YANG schema with libyang; there is no separate validation job. Translate errors into human messages: "leaf `address` under `/system/ntp/servers/server[address=…]`: expected IP address".
 
 ### 6.7 Compliance (Phase 2)
-- GC compliance using a custom compliance function for YANG rules: compare normalized JSON at the rule's canonical path, honoring ignore_paths and list-order rules.
+- GC compliance with the custom compliance function: select the rule's canonical path at any depth from backup and intended, validate intended, and compare normalized JSON honoring list-order rules. A validation failure is a non-compliant result whose message says why.
 
 ### 6.8 Remediation (Phase 3)
-- Compute payload from diff. Default operation: replace at the rule's path.
-- NETCONF: candidate datastore + lock + validate + confirmed-commit when supported.
-- gNMI: single Set transaction (update/replace/delete).
-- Always dry-run first; require approval (Nautobot job approval) before push.
+- GC custom remediation returns the change plan as JSON text (operation, canonical path, data). Default operation: replace at the rule's path (ADR-0045).
+- GC "Generate Config Plans" collects it into a config plan; the plan is the dry run users review.
+- GC "Deploy Config Plans" refuses unapproved plans and calls the dispatcher's `merge_config`, which validates the plan and pushes it:
+  - NETCONF: candidate datastore + lock + validate + confirmed-commit when supported.
+  - gNMI: one Set transaction (update/replace/delete) per origin group.
+- Deployments also put a Nautobot approval workflow on the deploy job.
 
 ## 7. Adapter interface (`yang-adapters`)
 
@@ -196,14 +180,14 @@ class Adapter(Protocol):
         # Phase 3
 ```
 
-`RawResponse` carries encoding (xml, json_ietf, json) and bytes; `normalize.py` turns it into RFC 7951 JSON using the SchemaSet's libyang context.
+`RawResponse` carries encoding (xml, json_ietf, json) and bytes; `normalize.py` turns it into RFC 7951 JSON using the YANG schema's libyang context.
 
 ## 8. Normalization rules (most important part for user trust)
 - Parse every response with libyang; output RFC 7951 JSON (module-prefixed top-level names).
 - Defaults: strip schema defaults from both backup and intended (configurable per rule).
 - Lists: sort by key unless `ordered-by user`.
 - Config only; drop state (`config false`) nodes.
-- Per-rule `ignore_paths` and normalizers for device-generated values (timestamps, auto IDs) and hashed secrets (compare presence, not value, unless configured).
+- Normalizers for device-generated values (timestamps, auto IDs) and hashed secrets (masked; compare presence, not value). These are fixed in code in v1; per-rule options are a future item (ADR-0047).
 - Same normalization runs on backup and intended. Diffs on raw data are never shown as compliance results.
 
 ## 9. Golden Config integration (hard dependency; ADR-0009)
@@ -212,24 +196,26 @@ class Adapter(Protocol):
 | Need | GC piece reused |
 |---|---|
 | Vendor-neutral feature | `ComplianceFeature` |
-| Per-platform rule | `ComplianceRule` (config type JSON) + this app's one-to-one `YangRuleExtension` |
+| Per-platform rule | `ComplianceRule` (config type JSON, custom compliance, path in `match_config`) |
 | Compliance results, dashboards, reports | `ConfigCompliance` and GC views |
 | Device scope | GC Settings (scope / dynamic groups) |
 | Inventory, credentials, threading | `nautobot-plugin-nornir` (as GC uses it) |
 | Path-level comparison | GC custom compliance hook |
 | Remediation generation | GC custom remediation hook |
-| Change approval and push workflow | GC config plans and deploy, where they fit |
-| Backup/intended storage | GC's storage for JSON configs (confirm in source; Q1) |
+| Rule and feature loading from Git | GC properties datasource (control pack) |
+| Change approval and push workflow | GC config plans and Deploy Config Plans (with the dispatcher's `merge_config`) |
+| Backup/intended storage | GC's backup and intended repositories, one JSON document per device |
+| Backup, intended and compliance jobs | GC's own jobs; the app adds no parallel job |
 
 ### 9.2 Implemented in this app (YANG-specific only)
-Discovery, SchemaSets/bindings, module storage, adoption, TrackedPaths and probes, gNMI/NETCONF adapters, libyang normalization and validation, canonical path translation, benchmark packs and CLI-to-path mapping, YANG UI tabs, and `YangRuleExtension`.
+Discovery (protocol detection, schema, rule path verification), in-scope module storage, gNMI/NETCONF/RESTCONF adapters, libyang normalization and validation, canonical path translation, the custom dispatcher, compliance and remediation functions, the ComplianceRule validator, the control and snippet packs, the CLI-to-Path Finder, and the Software Version YANG tab.
 
 ### 9.3 Upstream to GC (not in this app)
-ADR-0008 items, starting with path matching for JSON rules, per-rule config type on one device, and a pre-compare normalization hook. Until they land, the app uses existing GC hooks; detect the GC version and prefer native GC behavior when available, so workarounds can be deleted later.
+ADR-0008 items, starting with path matching for JSON rules, per-rule config type on one device, a pre-compare normalization hook, and drift acceptance. Until they land, the app uses existing GC hooks; detect the GC version and prefer native GC behavior when available, so workarounds can be deleted later.
 
 ### 9.4 Before writing integration code
 - Read the pinned GC source to confirm: JSON backup/intended storage, custom compliance and remediation function signatures, dispatcher signatures, and config plan/deploy entry points. Record findings in an ADR.
-- Known constraint: GC documents that CLI and JSON rules can't be mixed on one device. See Q2.
+- Known constraint: GC parses one backup per device per rule type, so CLI and JSON rules can't be mixed on one device. v1 accepts this: a platform is either CLI or YANG (Q2, ADR-0043).
 
 ## 10. Phases and acceptance criteria
 
@@ -242,32 +228,31 @@ ADR-0008 items, starting with path matching for JSON rules, per-rule config type
 - **Reuse evaluation (section 15.3):** spike `ncdiff` (diff → edit-config / RESTCONF / gNMI Set payloads) and OpenConfig `featureprofiles` (per-feature path groups, per-vendor deviations). Record adopt/reject in an ADR before Phase 1 code that would duplicate them.
 - **Done when:** `invoke tests` passes and `invoke unittest-adapters` (new task running the library's `unittest` suite in the dev container) passes; `invoke lab-up` brings up the SR Linux lab and seeds Nautobot with its devices in one command; `invoke build-and-check-docs` passes; and a diff against a fresh cookiecutter bake shows only intended, documented differences (14.0).
 
-### Phase 1 — Discovery, adoption, verification (read-only)
+### Phase 1 — Discovery and verification (read-only)
 - **Done when:**
-  - Discovery job creates SchemaSets/Bindings for a lab device over gNMI and NETCONF.
-  - Re-running discovery on an identical device creates no new SchemaSet.
+  - Discovery records which protocols answer for a lab device, chooses one, and creates one YANG schema for its software version.
+  - Re-running discovery on an identical device changes nothing.
   - Missing imports are reported by module name.
-  - SoftwareVersion "YANG" tab shows modules, adoption status, and path tree.
-  - Adoption carry-forward and needs_review work across two SchemaSets.
-  - Verification probe marks paths verified/empty/error.
-  - **Upgrade impact report (MH-7, moved from Phase 4):** given two SchemaSets for the same platform, list catalog paths added, removed, type-changed, or newly deviated, and flag rules and intended data that would break on the target version. Tested with two pinned SR Linux tags in the lab.
-  - **Pre-flight check (MH-7):** validate a device's intended data against a *target* software version's SchemaSet before an upgrade.
-  - **Protocol auto-selection (MH-8):** discovery records which protocols work per SoftwareVersion and sets the platform default automatically; users can override but never have to choose.
+  - SoftwareVersion "YANG" tab shows protocols, modules in scope, rule path status, and the path tree.
+  - Discovery marks each rule path verified/empty/error.
+  - **Upgrade impact report (MH-7, moved from Phase 4):** given the YANG schemas of two software versions of the same platform, list catalog paths added, removed, type-changed, or newly deviated, and flag rules and intended data that would break on the target version. Tested with two pinned SR Linux tags in the lab.
+  - **Pre-flight check (MH-7):** validate a device's intended data against a *target* software version's YANG schema before an upgrade.
+  - **Protocol auto-selection (MH-8):** discovery records which protocols work per SoftwareVersion and chooses one automatically; users can override per device in config context but never have to choose.
 
 ### Phase 1.5 — Benchmark packs and control mapping
-Goal: turn benchmark recommendations into ComplianceFeatures and per-platform YANG paths, and produce a coverage report.
+Goal: turn benchmark recommendations into ComplianceFeatures and per-platform YANG paths, shipped as a GC properties pack.
 
 1. **Import** a benchmark source: DISA STIG XCCDF (parse directly) or a user-supplied CIS export/PDF extraction (user's license). Each rule becomes: id, title, severity, CLI audit check, CLI remediation.
 2. **Classify** each rule: `config` (automatable), `state` (operational, deferred), `manual` (policy, not automatable).
 3. **Map CLI to path on a lab device** (`yang-adapters` mapping tool): snapshot get-config over NETCONF/gNMI, apply the remediation CLI, snapshot again, diff. Changed nodes = native path. Also record whether an OpenConfig path changed.
 4. **Review:** a person confirms each mapping (LLM-proposed mappings allowed as suggestions; the lab diff is the proof).
-5. **Emit a benchmark pack** (YAML): control id -> ComplianceFeature; per platform -> canonical path, protocol, origin, suggested intended value, ignore/normalize options, source rule reference.
-6. **Coverage report:** per platform, controls mapped to OpenConfig / native-only / no YANG path (CLI needed) / not automatable.
+5. **Emit a pack:** GC properties files (compliance features and JSON rules with the canonical path in `match_config`) plus a Jinja snippet per control, generated from the reviewed catalog (ADR-0046).
+6. **Document coverage:** the catalog and docs list, per platform, controls mapped to OpenConfig / native-only / no YANG path (CLI needed) / not automatable. There is no coverage page.
 
 - **Done when:**
-  - Every catalog control that applies to SR Linux is mapped with reviewed paths; the rest are marked N/A in the coverage report (ADR-0013).
-  - Pack import creates ComplianceFeatures, ComplianceRules, and YangRuleExtensions.
-  - The coverage report exists and lists CLI-only knobs per platform (MH-3, MH-5).
+  - Every catalog control that applies to SR Linux is mapped with reviewed paths; the rest are marked N/A in the catalog (ADR-0013).
+  - A Git repository holding the pack, added to Nautobot as GC properties, creates the ComplianceFeatures and ComplianceRules through GC's own sync.
+  - The docs list CLI-only and N/A controls per platform (MH-3, MH-5).
   - **CLI-to-path finder (MH-4):** a UI where a user enters a CLI line (or keyword) for a platform and gets matching native and OpenConfig paths, ranked, with verification status. Backed by reviewed mappings plus schema search; works without a lab device for already-mapped lines.
 
 ### Phase 2 — Structured backup, intended validation, compliance
@@ -276,13 +261,26 @@ Goal: turn benchmark recommendations into ComplianceFeatures and per-platform YA
   - Changing only default values or list order does not create a non-compliant result.
   - Invalid intended data fails validation with a human-readable message.
   - Every YANG-mappable catalog control that applies to SR Linux runs with zero false positives after normalization.
-  - **CLI and YANG rules coexist on one device (MH-3):** a device with some CLI rules and some YANG rules gets correct results for both, shown together in GC.
-  - **Drift acceptance (SH-1):** a non-compliant result can be accepted as a documented exception (who, why, expiry) and is reported separately from unaccepted drift.
+  - Backup, intended and compliance run through GC's own jobs with released GC; YANG results show in GC's compliance views like any other rule.
+  - A rule whose path is not in the platform's schema is refused by GC's rule form with a readable message.
 
 ### Phase 3 — Remediation
-- **Done when:** dry-run payloads are shown in the UI; approved push uses confirmed-commit (NETCONF) or one Set (gNMI); a failed push leaves the device unchanged.
+- **Done when:** GC config plans show the change plan for non-compliant YANG rules; Deploy Config Plans pushes only approved plans, using confirmed-commit (NETCONF) or one Set (gNMI); a failed push leaves the device unchanged.
 
 ### Phase 4 — RESTCONF adapter, path suggestions
+
+### Phase 5 — Simplify around Golden Config (ADR-0042 to ADR-0047)
+Rework of Phases 1–4 after the first UAT review. The app is unreleased, so initial migrations are rewritten.
+
+- **Done when:**
+  - The app's models are `YangSchema` and `YangModule`; SchemaSet, SchemaBinding, SchemaMember, ModuleAdoption, TrackedPath, YangPlatformSetting, YangRuleExtension and DriftAcceptance are gone.
+  - The app's only job is "Discover YANG Schemas" (pending the STIG import decision, ADR-0047); verification, validation, pack import and remediation run as described in sections 6.1, 6.7, 6.4 and 6.8.
+  - YANG rules are JSON rules with released GC; nothing depends on GC #1185.
+  - The drift report, coverage report and Create YANG Rule pages are gone; the CLI-to-Path Finder links to GC's rule form.
+  - App navigation is one "YANG" group under Golden Config; list views use Nautobot's standard filter drawer.
+  - `invoke lab-up` gives a working demo with fewer UI steps than v0.8 needed (44), and the getting-started guide is rewritten for the new flow.
+  - The backup error for a path missing from a release says the release does not have it, instead of asking for another discovery.
+  - All must-haves in section 15 pass with the revised acceptance.
 
 ## 11. Testing strategy
 - **Framework: `unittest`, not pytest.** The app uses Django/Nautobot test classes (`nautobot.core.testing` / `django.test.TestCase`, including Nautobot's API, view, filter-set, and model test helpers) run by `nautobot-server test` through the template's `invoke unittest` / `invoke tests`. Django setup (DB, migrations, app config) works better this way. Do not add pytest or pytest-django to the app.
@@ -293,11 +291,12 @@ Goal: turn benchmark recommendations into ComplianceFeatures and per-platform YA
 - Never push config to non-lab devices from tests.
 
 ## 12. Open questions
-- **Q1:** Where should normalized structured backups live so GC's compliance job consumes them (GC backup repo/DB fields vs app-owned storage + custom compliance reading it)?
-- **Q2 (resolved — required for v1, MH-3):** CLI and YANG rules must coexist on one device. Preferred: upstream GC change via the maintainer's draft GC PR (ADR-0008 item 2). Fallback if it hasn't landed by Phase 2: custom compliance in this app that handles both types, removed once GC supports it.
+- **Q1 (resolved, ADR-0043):** normalized backups are one RFC 7951 JSON document per device in GC's backup repository, produced by the custom dispatcher's `get_config`.
+- **Q2 (resolved, ADR-0043):** in v1 a platform is either CLI or YANG. Mixing them on one device needs GC per-rule config types (ADR-0008 item 2) and is a future item (ADR-0047). The draft GC PR #1185 is not relied on.
 - **Q3:** Representative-device discovery vs per-device discovery cadence.
-- **Q4:** Module source storage: DB text field vs FileProxy vs object storage at scale.
-- **Q5:** Path suggestion policy (prefer verified OpenConfig, fall back to native).
+- **Q4 (resolved, ADR-0044):** only in-scope module sources are stored, as DB text, deduplicated by hash.
+- **Q5 (resolved, ADR-0034):** the finder ranks by relevance, then verified, then OpenConfig.
+- **Q6:** Does the STIG XCCDF import stay a Nautobot job, or move to catalog-author tooling (a `yang-adapters` command or dev script)? See ADR-0036 and ADR-0047.
 
 ## 13. Pre-build decisions (settle before Claude Code starts Phase 0)
 
@@ -333,7 +332,7 @@ Goal: turn benchmark recommendations into ComplianceFeatures and per-platform YA
 - **Decided (ADR-0014):** GC's existing intended pipeline — GraphQL SoT aggregation query + Jinja templates rendering JSON per YANG rule. The benchmark pack ships a sample template and expected JSON per applicable control.
 
 ### 13.5 Success measure for v1
-- All catalog controls that apply to SR Linux enforced via YANG; zero false positives after normalization; coverage report published with N/A controls listed.
+- All catalog controls that apply to SR Linux enforced via YANG; zero false positives after normalization; N/A and CLI-only controls listed in the docs.
 
 ## 14. Development environment and lab add-on
 
@@ -373,10 +372,10 @@ Reference: `https://github.com/nautobot/cookiecutter-nautobot-app/tree/main/naut
 - **Platform note:** containerlab needs a Linux Docker host. Document macOS/Windows use via a Linux VM or remote Docker host.
 
 ### 14.3 Integration tests using the lab
-- Phase 1: discovery over gNMI (and NETCONF if enabled) creates a SchemaSet; rerun creates no duplicate; probes mark the catalog paths verified/empty/error.
+- Phase 1: discovery records the protocols that answer and creates one YANG schema per version; rerun creates no duplicate; rule paths are marked verified/empty/error.
 - Phase 1.5: CLI-to-path mapping produces stable mappings for the SR Linux controls.
 - Phase 2: change a control on `srl1` out-of-band and confirm a non-compliant result; revert and confirm compliant; change only defaults/list order and confirm no false positive.
-- Phase 3: remediation on `srl2` only, with confirm/rollback tested.
+- Phase 3: remediation on `srl2` only, through an approved GC config plan, with confirm/rollback tested.
 - MH-7: deploy `srl1` on `SRL_TAG_PREVIOUS` and `srl2` on the current tag; the upgrade impact report lists the catalog path differences between them.
 
 ## 15. Must-haves from operator research (ADR-0011)
@@ -388,20 +387,20 @@ Source: RFC 9968, "Report from the IAB Workshop on the Next Era of Network Manag
 | ID | Operator problem (RFC 9968) | Requirement | Phase | Acceptance |
 |---|---|---|---|---|
 | MH-1 | Tools must be easy to use and "just work"; lack of open-source tools blocks adoption | Install is `pip install` + add to `PLUGINS`. `invoke lab-up` gives a working demo. Getting-started doc takes a new user from install to a first YANG compliance result on the lab. The 15-control catalog ships as a ready pack. | 0–2 | A new user follows `docs/user/app_getting_started.md` on the lab and sees compliance results without writing code or YANG. |
-| MH-2 | Network engineers are usually not developers; in-house tools take years | No-code main path: every common workflow (discover, adopt, map, create rule, run compliance, accept drift) works from the UI or a YAML pack. Python hooks are optional for advanced use. All validation errors are human-readable (section 6.6). | 1–2 | Each workflow has a UI path and a test; no workflow requires Python. |
-| MH-3 | NETCONF/YANG coverage is incomplete; CLI scraping is still necessary | CLI and YANG rules coexist on one device and report together in GC (Q2). Coverage report shows which controls need CLI per platform. | 1.5–2 | Phase 2 mixed-device test passes. |
+| MH-2 | Network engineers are usually not developers; in-house tools take years | No-code main path: every common workflow (discover, find a path, create rule, run compliance, remediate) works from the UI or a YAML pack, using GC's own forms and jobs wherever they exist. Python hooks are optional for advanced use. All validation errors are human-readable (section 6.6). | 1–2 | Each workflow has a UI path and a test; no workflow requires Python. |
+| MH-3 | NETCONF/YANG coverage is incomplete; CLI scraping is still necessary | CLI and YANG compliance report together in GC's views; in v1 each platform is either CLI or YANG (Q2, ADR-0043), and mixing on one device is a future item. The docs list which controls need CLI per platform. | 1.5–2 | YANG and CLI results show in the same GC compliance views; the docs list CLI-only controls for SR Linux. |
 | MH-4 | Engineers who know CLI can't find the matching YANG leaves | CLI-to-path finder UI (Phase 1.5) plus path search in the tree browser by CLI keyword, showing native and OpenConfig results side by side. | 1.5 | For each catalog control that applies to SR Linux, entering the CLI line returns the reviewed path(s). |
-| MH-5 | Vendor YANG diverges from CLI; vendor-specific knobs don't map to standard models; deviations are a partial fix | Native models are first-class (no OpenConfig-only assumption). Deviations are applied when compiling. Coverage report lists CLI-only knobs. | 1–1.5 | A control is enforceable via a native path where OpenConfig lacks it. |
-| MH-6 | OpenConfig models lack feature richness and stability for some operators | No OpenConfig preference by default; verification probes mark each path verified / empty / error per version; rules can only target verified paths unless overridden. | 1 | Probe results shown per path; rule creation warns on unverified paths. |
+| MH-5 | Vendor YANG diverges from CLI; vendor-specific knobs don't map to standard models; deviations are a partial fix | Native models are first-class (no OpenConfig-only assumption). Deviations are applied when compiling. The docs list CLI-only knobs. | 1–1.5 | A control is enforceable via a native path where OpenConfig lacks it. |
+| MH-6 | OpenConfig models lack feature richness and stability for some operators | No OpenConfig preference by default; discovery marks each rule path verified / empty / error per version; rules can only target paths in the discovered schema (ADR-0046). | 1 | Verification status shown per path on the YANG tab and in the finder; GC's rule form refuses a path outside the schema. |
 | MH-7 | Model and API changes between releases break automation; YANG falls short for operational stability and validation | Upgrade impact report and pre-flight validation against a target version (Phase 1). Same-revision content changes are flagged (sha256). | 1 | Two-tag SR Linux lab test (14.3). |
-| MH-8 | Debate fatigue over which protocol and model to use | Protocol chosen automatically per version from discovery; one canonical path per rule translated per protocol; users never have to pick a protocol to get started. | 1 | Discovery sets platform default protocol; rule works without the user selecting one. |
+| MH-8 | Debate fatigue over which protocol and model to use | Protocol chosen automatically per version from discovery; one canonical path per rule translated per protocol; users never have to pick a protocol to get started. | 1 | Discovery chooses the version's protocol; a rule works without the user selecting one; a config context override changes it per device. |
 | MH-9 | RFC recommends off-box translation adapters, open-source reference implementations, interop testing, and client libraries | `yang-adapters` is a standalone open-source library with no Nautobot dependency; the SR Linux lab is a public, reproducible reference; normalization golden tests double as interop tests. | 0–2 | Library usable and tested outside Nautobot. |
 
 ### 15.2 Should-haves
 
 | ID | Source | Requirement | Phase |
 |---|---|---|---|
-| SH-1 | Nokia EDA lets operators accept or reject detected deviations | Drift acceptance: accept a non-compliant result as a documented exception with owner, reason, and expiry; report accepted drift separately. | 2 |
+| SH-1 | Nokia EDA lets operators accept or reject detected deviations | Removed from this app (ADR-0047): drift acceptance is generic and is proposed to GC instead (ADR-0008 item 7). | — |
 | SH-2 | OpenConfig featureprofiles groups paths per feature with per-vendor deviation flags | Use featureprofiles path groups to seed catalog paths and expected vendor gaps, if the Phase 0 spike adopts it. | 1.5 |
 
 ### 15.3 Reuse before building
