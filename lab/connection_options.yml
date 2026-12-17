@@ -1,0 +1,13 @@
+---
+# Config context data that turns on device verification for the lab devices (ADR-0041). containerlab signs
+# each node's certificate with the lab CA, and `invoke lab-up` records the nodes' NETCONF host keys.
+nautobot_plugin_nornir:
+  connection_options:
+    gnmi:
+      extras:
+        verify: true
+        ca_file: "/source/lab/clab-gcyang/.tls/ca/ca.pem"
+    netconf:
+      extras:
+        hostkey_verify: true
+        known_hosts_file: "/source/lab/clab-gcyang/known_hosts"

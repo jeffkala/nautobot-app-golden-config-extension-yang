@@ -1,14 +1,18 @@
 """Test schema discovery with in-memory adapters and small YANG modules."""
 
+import copy
 from unittest import mock
 
+from django.conf import settings
+from django.test import override_settings
 from nautobot.apps.testing import TestCase
 from nautobot.dcim.models import Device
 from nautobot_golden_config.models import ComplianceFeature
 from yang_adapters.types import DiscoveredModule, DiscoveredModules
 
 from nautobot_golden_config_extension_yang import choices, models
-from nautobot_golden_config_extension_yang.discovery import SchemaDiscovery, representative_devices
+from nautobot_golden_config_extension_yang.discovery import SchemaDiscovery, open_adapter, representative_devices
+from nautobot_golden_config_extension_yang.rules import YangSetupError
 from nautobot_golden_config_extension_yang.tests import fixtures
 
 TYPES = """module lab-types { yang-version 1.1; namespace "urn:lab:types"; prefix t; revision 2024-01-01;
@@ -231,3 +235,71 @@ class SchemaDiscoveryTest(TestCase):
         unreachable.save()
         chosen = representative_devices(Device.objects.all())
         self.assertEqual([device.name for device in chosen], ["lab1"])
+
+
+def _nornir_settings(**overrides):
+    plugins_config = copy.deepcopy(settings.PLUGINS_CONFIG)
+    plugins_config["nautobot_plugin_nornir"].pop("connection_options", None)
+    plugins_config["nautobot_plugin_nornir"].update(overrides)
+    return override_settings(PLUGINS_CONFIG=plugins_config)
+
+
+GNMI_ON = {"gnmi": {"extras": {"verify": True, "ca_file": "/certs/ca.pem"}}}
+NETCONF_ON = {"netconf": {"extras": {"hostkey_verify": True, "known_hosts_file": "/ssh/known_hosts"}}}
+
+
+@mock.patch("nautobot_golden_config_extension_yang.discovery.device_credentials", return_value=("user", "pass"))
+class OpenAdapterVerificationTest(TestCase):
+    """Device verification comes from nautobot-plugin-nornir connection options, off unless they turn it on."""
+
+    def setUp(self):
+        self.device = mock.Mock(primary_ip4=mock.Mock(host="192.0.2.1"))
+        self.device.get_config_context.return_value = {}
+
+    def _open(self, protocol):
+        return open_adapter(self.device, protocol)
+
+    def test_verification_is_off_by_default(self, _credentials):
+        with _nornir_settings(use_config_context={"connection_options": True}):
+            gnmi = self._open(choices.ProtocolChoices.GNMI)
+            netconf = self._open(choices.ProtocolChoices.NETCONF)
+            restconf = self._open(choices.ProtocolChoices.RESTCONF)
+        self.assertFalse(gnmi.verify)
+        self.assertFalse(netconf._connect_args["hostkey_verify"])  # pylint: disable=protected-access
+        self.assertFalse(restconf._context.check_hostname)  # pylint: disable=protected-access
+
+    def test_global_connection_options_turn_verification_on(self, _credentials):
+        with _nornir_settings(connection_options={**GNMI_ON, **NETCONF_ON}):
+            gnmi = self._open(choices.ProtocolChoices.GNMI)
+            netconf = self._open(choices.ProtocolChoices.NETCONF)
+        self.assertTrue(gnmi.verify)
+        self.assertEqual(gnmi.ca_file, "/certs/ca.pem")
+        self.assertTrue(netconf._connect_args["hostkey_verify"])  # pylint: disable=protected-access
+        self.assertEqual(netconf._known_hosts_file, "/ssh/known_hosts")  # pylint: disable=protected-access
+
+    def test_device_config_context_turns_verification_on(self, _credentials):
+        self.device.get_config_context.return_value = {"nautobot_plugin_nornir": {"connection_options": GNMI_ON}}
+        with _nornir_settings(use_config_context={"connection_options": True}):
+            gnmi = self._open(choices.ProtocolChoices.GNMI)
+            netconf = self._open(choices.ProtocolChoices.NETCONF)
+        self.assertTrue(gnmi.verify)
+        self.assertFalse(netconf._connect_args["hostkey_verify"])  # pylint: disable=protected-access
+
+    def test_config_context_replaces_the_global_protocol_entry(self, _credentials):
+        self.device.get_config_context.return_value = {
+            "nautobot_plugin_nornir": {"connection_options": {"gnmi": {"extras": {"verify": False}}}}
+        }
+        with _nornir_settings(connection_options=GNMI_ON, use_config_context={"connection_options": True}):
+            gnmi = self._open(choices.ProtocolChoices.GNMI)
+        self.assertFalse(gnmi.verify)
+
+    def test_config_context_is_ignored_unless_enabled(self, _credentials):
+        self.device.get_config_context.return_value = {"nautobot_plugin_nornir": {"connection_options": GNMI_ON}}
+        with _nornir_settings(use_config_context={"connection_options": False}):
+            gnmi = self._open(choices.ProtocolChoices.GNMI)
+        self.assertFalse(gnmi.verify)
+
+    def test_unknown_option_is_a_setup_error(self, _credentials):
+        with _nornir_settings(connection_options={"gnmi": {"extras": {"skip_verify": True}}}):
+            with self.assertRaisesRegex(YangSetupError, "Unknown gnmi connection option .*: skip_verify"):
+                self._open(choices.ProtocolChoices.GNMI)

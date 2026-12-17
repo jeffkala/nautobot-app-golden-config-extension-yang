@@ -495,11 +495,13 @@ The repository includes a two-node Nokia SR Linux lab (`lab/topology.clab.yml`) 
 
 | Task | What it does |
 | ---- | ------------ |
-| `invoke lab-up` | Starts Nautobot attached to the lab management network (`gcyang-lab-mgmt`, `172.24.24.0/24`), deploys the topology, waits until gNMI (57400) and NETCONF (830) answer on both nodes, then seeds Nautobot with the lab Location, Platform (`nokia_srl`), Software Versions, Devices, management IPs and Secrets Group. |
+| `invoke lab-up` | Starts Nautobot attached to the lab management network (`gcyang-lab-mgmt`, `172.24.24.0/24`), deploys the topology, waits until gNMI (57400) and NETCONF (830) answer on both nodes, records their NETCONF host keys in `lab/clab-gcyang/known_hosts`, then seeds Nautobot with the lab Location, Platform (`nokia_srl`), Software Versions, Devices, management IPs and Secrets Group. |
 | `invoke lab-status` | Shows the lab nodes, their management IPs, and gNMI/NETCONF reachability from the Nautobot container. |
 | `invoke lab-map-controls` | Maps the control catalog in `lab/mapping/controls.yml` to YANG paths on `srl2`: for each control it applies the CLI, diffs gNMI config snapshots (native and OpenConfig), reverts `srl2` to a checkpoint and checks it matches the baseline. Writes `lab/mapping/results/srlinux-<tag>.yml` for review. `--control <id>` maps one control. |
 | `invoke lab-down` | Removes the seeded Nautobot objects and destroys the topology. `--keep-objects` keeps the Nautobot objects. |
 | `invoke integration-tests` | Runs `lab-up` if the lab is not deployed, runs the app's `tests/integration` suite and the `yang-adapters` integration tests with `GC_EXTENSION_YANG_LAB=1`, then runs `lab-down` unless `--keep-lab` is given. |
+
+The lab devices verify gNMI certificates and NETCONF host keys (ADR-0041): `invoke lab-up` adds the config context in `lab/connection_options.yml`, which points at containerlab's CA and the recorded host keys.
 
 The lab tasks add the compose add-on for their own run. To keep Nautobot attached to the lab network on every `invoke start`, add it to `compose_files` in `invoke.yml`:
 

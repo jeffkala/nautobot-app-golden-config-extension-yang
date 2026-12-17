@@ -4,6 +4,8 @@ import unittest
 from yang_adapters import schema
 from yang_adapters.adapters import NetconfAdapter
 
+from tests.integration import NETCONF_TRUST
+
 LAB_NODES = {"25.10.5": "172.24.24.11", "26.7.2": "172.24.24.12"}
 # Reviewed SR Linux catalog paths (nautobot_golden_config_extension_yang/catalog/controls.yml).
 CATALOG_PATHS = (
@@ -30,7 +32,7 @@ def _path_modules(path):
 
 def compile_catalog_scope(host, credentials):
     """Fetch in-scope sources over NETCONF and compile them as the device runs them."""
-    with NetconfAdapter(host, *credentials) as adapter:
+    with NetconfAdapter(host, *credentials, **NETCONF_TRUST) as adapter:
         modules = {module.name: module for module in adapter.discover().modules}
         roots = set().union(*(_path_modules(path) for path in CATALOG_PATHS))
         roots |= {deviation for name in roots for deviation in modules[name].deviations}

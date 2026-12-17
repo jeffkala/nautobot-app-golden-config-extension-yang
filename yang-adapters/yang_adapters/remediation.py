@@ -68,7 +68,7 @@ def changes_for(compiled: CompiledSchema, path: CanonicalPath | str, intended: d
     """
     if _contains_masked(intended):
         raise RemediationError(
-            # Worded without "secret" or "password": Nautobot's job log sanitizer redacts the text after them.
+            # Avoids the words "secret" and "password": Nautobot's job log sanitizer would hide the rest of the message.
             f"The intended data for `{path}` holds masked values ({MASKED_VALUE}), which cannot be pushed. "
             "Configure those credentials on the device directly."
         )

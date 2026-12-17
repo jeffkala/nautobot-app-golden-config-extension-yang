@@ -6,10 +6,11 @@ from pathlib import Path
 
 import requests
 import urllib3
+import yaml
 from django.contrib.contenttypes.models import ContentType
 from nautobot.dcim.models import Device, DeviceType, Location, LocationType, Manufacturer, Platform, SoftwareVersion
 from nautobot.extras.choices import SecretsGroupAccessTypeChoices, SecretsGroupSecretTypeChoices
-from nautobot.extras.models import Role, Secret, SecretsGroup, SecretsGroupAssociation, Status
+from nautobot.extras.models import ConfigContext, Role, Secret, SecretsGroup, SecretsGroupAssociation, Status
 from nautobot.ipam.models import IPAddress, Namespace, Prefix
 
 # Must match lab/topology.clab.yml: srl1 runs the previous tag, srl2 the current one.
@@ -17,6 +18,8 @@ CURRENT = os.getenv("SRL_TAG", "26.7.2")
 PREVIOUS = os.getenv("SRL_TAG_PREVIOUS", "25.10.5")
 NODES = {"srl1": ("172.24.24.11/24", PREVIOUS), "srl2": ("172.24.24.12/24", CURRENT)}
 LAB_DIR = Path(__file__).resolve().parents[3] / "lab" / "golden-config"
+# Turns on gNMI and NETCONF verification for the lab devices, as `invoke lab-up` does.
+CONNECTION_OPTIONS_FILE = Path(__file__).resolve().parents[3] / "lab" / "connection_options.yml"
 SKIP_REASON = "Set GC_EXTENSION_YANG_LAB=1 to run lab tests."
 LAB_ENABLED = os.getenv("GC_EXTENSION_YANG_LAB") == "1"
 
@@ -67,6 +70,10 @@ def create_lab() -> tuple[Platform, dict[str, SoftwareVersion], dict[str, Device
     manufacturer = Manufacturer.objects.create(name="Nokia")
     platform = Platform.objects.create(name="Nokia SR Linux", manufacturer=manufacturer, network_driver="nokia_srl")
     shared = _device_fields(active)
+    verification = ConfigContext.objects.create(
+        name="YANG Lab Device Verification", data=yaml.safe_load(CONNECTION_OPTIONS_FILE.read_text())
+    )
+    verification.locations.add(shared["location"])
     # A TransactionTestCase flushes tables after each test, including rows that migrations created.
     namespace, _ = Namespace.objects.get_or_create(name="Global")
     Prefix.objects.create(prefix="172.24.24.0/24", namespace=namespace, status=active)

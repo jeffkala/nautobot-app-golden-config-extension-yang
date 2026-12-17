@@ -11,7 +11,8 @@ Device credentials are not stored here: the Secrets Group reads the environment 
 
 It also sets up Golden Config for the lab (MH-1): the backup, intended and Jinja repositories on the lab Git
 server (`development/lab_git_server.py`), a SoT aggregation query, a Golden Config setting scoped to the lab
-devices, the security baseline config context (`lab/golden-config/config_context.yml`), and two CLI rules, so a
+devices, the security baseline config context (`lab/golden-config/config_context.yml`), a config context that turns
+on gNMI and NETCONF verification (`lab/connection_options.yml`), and two CLI rules, so a
 device carries CLI and YANG rules together (MH-3). YANG rules come from the "Import YANG Control Pack" job.
 """
 
@@ -98,6 +99,8 @@ GC_SETTING = "YANG Lab"
 DYNAMIC_GROUP = "YANG Lab Devices"
 CONFIG_CONTEXT = "YANG Lab Security Baseline"
 CONFIG_CONTEXT_FILE = Path(__file__).resolve().parent.parent / "lab" / "golden-config" / "config_context.yml"
+VERIFICATION_CONTEXT = "YANG Lab Device Verification"
+VERIFICATION_CONTEXT_FILE = Path(__file__).resolve().parent.parent / "lab" / "connection_options.yml"
 # CLI rules in SR Linux `info flat` form; lab/golden-config/jinja/nokia_srl.j2 renders their intended lines.
 CLI_RULES = {"system-name": "set / system name", "system-information": "set / system information"}
 APPROVAL_WORKFLOW = "YANG Remediation"
@@ -216,6 +219,10 @@ def _create_golden_config(location, platform):
         ConfigContext, {"name": CONFIG_CONTEXT}, data=yaml.safe_load(CONFIG_CONTEXT_FILE.read_text()), weight=2000
     )
     context.locations.add(location)
+    verification = _ensure(
+        ConfigContext, {"name": VERIFICATION_CONTEXT}, data=yaml.safe_load(VERIFICATION_CONTEXT_FILE.read_text())
+    )
+    verification.locations.add(location)
     for name, match in CLI_RULES.items():
         feature = _ensure(ComplianceFeature, {"slug": name}, name=name)
         _ensure(
@@ -262,7 +269,7 @@ def _delete():
     DynamicGroup.objects.filter(name=DYNAMIC_GROUP).delete()
     GraphQLQuery.objects.filter(name=SOT_QUERY_NAME).delete()
     GitRepository.objects.filter(name__in=REPOSITORIES).delete()
-    ConfigContext.objects.filter(name=CONFIG_CONTEXT).delete()
+    ConfigContext.objects.filter(name__in=[CONFIG_CONTEXT, VERIFICATION_CONTEXT]).delete()
     Device.objects.filter(name__in=NODES, location__name=LOCATION).delete()
     IPAddress.objects.filter(
         host__in=[address.split("/")[0] for address, _ in NODES.values()], parent__namespace=namespace

@@ -34,14 +34,19 @@ class RestconfAdapter:
         port: int = 443,
         root: str = "/restconf",
         verify: bool = True,
+        ca_file: str | None = None,
         timeout: int = 30,
     ):
-        """Store connection settings; `root` is the RESTCONF root resource (RFC 8040 section 3.1)."""
+        """Store connection settings.
+
+        `root` is the RESTCONF root resource (RFC 8040 section 3.1). With `verify`, the device certificate must chain
+        to a CA in `ca_file` (PEM), or in the system trust store when `ca_file` is not given.
+        """
         self.host = host
         self.base_url = f"https://{host}:{port}{root.rstrip('/')}"
         self.timeout = timeout
         self._authorization = "Basic " + base64.b64encode(f"{username}:{password}".encode()).decode()
-        self._context = ssl.create_default_context()
+        self._context = ssl.create_default_context(cafile=ca_file if verify else None)
         if not verify:
             self._context.check_hostname = False
             self._context.verify_mode = ssl.CERT_NONE

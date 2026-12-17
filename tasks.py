@@ -1249,6 +1249,7 @@ def lab_up(context, timeout=300):
     else:
         _containerlab(context, f"deploy --topo {LAB_TOPOLOGY}")
     run_command(context, f"python development/lab_reachability.py --wait {int(timeout)}")
+    run_command(context, "python development/lab_known_hosts.py")
     _await_migrations(context)
     run_command(context, "python development/lab_seed.py", command_env={"LAB_SEED_ACTION": "create", **tags})
 
@@ -1304,6 +1305,7 @@ def integration_tests(context, keep_lab=False, failfast=False):
     _use_lab_compose(context)
     if _lab_deployed(context):
         start(context)
+        run_command(context, "python development/lab_known_hosts.py")
     else:
         lab_up(context)
     # The lab flag is set only for these runs, so `invoke unittest` never touches the lab, even while it is up.

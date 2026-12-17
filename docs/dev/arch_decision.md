@@ -548,3 +548,20 @@ Path suggestions (Q5) are the CLI-to-Path Finder's ranking (ADR-0034): relevance
 **Decision:** The compose add-on only attaches the containers to the lab network. `invoke integration-tests` passes `GC_EXTENSION_YANG_LAB=1` for its own runs (the app's `tests/integration` and the library's integration tests) with `docker compose exec --env`.
 
 **Consequences:** `invoke unittest` never touches the lab, with or without the add-on. Running a lab test on its own needs the flag on the command, for example `docker compose exec --env GC_EXTENSION_YANG_LAB=1 nautobot nautobot-server test <label>`.
+
+## ADR-0041: Device verification is set per device through nautobot-plugin-nornir connection options
+
+**Status:** Accepted.
+
+**Context:** Every adapter sends the device's Secrets Group credentials. gNMI and NETCONF skipped certificate and host-key checks, while RESTCONF checked certificates. Users need to turn verification on device by device as certificates and host keys are rolled out, and they already set per-device connection settings for other drivers through nautobot-plugin-nornir. pygnmi also needs care: with verification on but no CA file, it downloads the device's own certificate and trusts it, which checks nothing.
+
+**Decision:**
+
+- The settings are the `extras` of the `gnmi`, `netconf` and `restconf` entries in nautobot-plugin-nornir's `connection_options`: `verify` and `ca_file` for gNMI and RESTCONF, `hostkey_verify` and `known_hosts_file` for NETCONF. `discovery.connection_options` reads them the way the plugin's inventory does: from its `PLUGINS_CONFIG`, with the device's config context replacing whole protocol entries when `use_config_context.connection_options` is on. The plugin merges these inside its inventory builder, with no function to call, so the app repeats those few lines.
+- Verification is off unless the options turn it on, for all three protocols, so users adopt it one device at a time. An unknown `extras` key is a `YangSetupError` naming the keys allowed.
+- The library adapters keep secure defaults (verification on); the app always passes explicit values.
+- `GnmiAdapter` always passes a CA file to pygnmi when verifying: `ca_file`, or the system bundle from `ssl.get_default_verify_paths()`. `RestconfAdapter` uses the same file in its `ssl` context. A failed gNMI connection is a `ConnectionError` that keeps the original error and names the CA file and host to check, because gRPC reports a failed TLS handshake only as a timeout.
+- `NetconfAdapter` verifies against `~/.ssh/known_hosts` through ncclient, or, given `known_hosts_file`, reads the host's key from that file with the standard library (plain and hashed entries) and pins it with `hostkey_b64`. Adding paramiko as a direct library dependency would change `poetry.lock` for no gain.
+- The dev lab turns verification on for its devices with a config context (`lab/connection_options.yml`): containerlab's CA signs each node's certificate with its management IP, and `development/lab_known_hosts.py` records the nodes' NETCONF host keys during `invoke lab-up` and `invoke integration-tests`.
+
+**Consequences:** Existing installs behave as before until they opt in; RESTCONF, which verified before, also needs the option now. Device verification lives with the other per-device connection settings users already manage, and a config context can turn it on for a site or role at a time. The app follows the plugin's key layout, so a change to that layout upstream needs a matching change here.

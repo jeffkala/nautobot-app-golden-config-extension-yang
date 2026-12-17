@@ -1,0 +1,1 @@
+Added per-device TLS certificate and SSH host key verification for gNMI, NETCONF and RESTCONF, turned on through nautobot-plugin-nornir connection options in `PLUGINS_CONFIG` or device config context.

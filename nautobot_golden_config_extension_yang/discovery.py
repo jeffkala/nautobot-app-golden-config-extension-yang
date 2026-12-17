@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from django.utils.module_loading import import_string
@@ -40,6 +41,12 @@ logger = logging.getLogger(__name__)
 DISCOVERY_ORDER = (ProtocolChoices.NETCONF, ProtocolChoices.GNMI, ProtocolChoices.RESTCONF)
 # Preferred protocol for rules when a platform supports several (MH-8).
 PROTOCOL_PREFERENCE = (ProtocolChoices.GNMI, ProtocolChoices.NETCONF, ProtocolChoices.RESTCONF)
+# Verification settings per protocol, as adapter arguments; connection options can turn verification on.
+VERIFICATION_DEFAULTS = {
+    ProtocolChoices.GNMI: {"verify": False, "ca_file": None},
+    ProtocolChoices.NETCONF: {"hostkey_verify": False, "known_hosts_file": None},
+    ProtocolChoices.RESTCONF: {"verify": False, "ca_file": None},
+}
 REVIEWED = (AdoptionStatusChoices.ADOPTED, AdoptionStatusChoices.IGNORED, AdoptionStatusChoices.NEEDS_REVIEW)
 # A review diff is for people; beyond this many changes it lists the first ones and the total.
 MAX_REVIEW_CHANGES = 200
@@ -52,6 +59,32 @@ def device_credentials(device: Device) -> tuple[str, str]:
     credentials = credentials_class(params=params) if params else credentials_class()
     username, password, _ = credentials.get_device_creds(device)
     return username, password
+
+
+def connection_options(device: Device, protocol: str) -> dict:
+    """Return the verification settings for `device` over `protocol`, with verification off unless they turn it on.
+
+    They are the protocol's `extras` in nautobot-plugin-nornir's `connection_options`, read the way its inventory
+    reads them: from `PLUGINS_CONFIG`, overridden per protocol by the device's config context when
+    `use_config_context.connection_options` is on (ADR-0041).
+
+    Raises:
+        YangSetupError: When the `extras` hold a key the adapter does not take.
+    """
+    plugin_config = settings.PLUGINS_CONFIG.get("nautobot_plugin_nornir", {})
+    options = plugin_config.get("connection_options") or {}
+    if plugin_config.get("use_config_context", {}).get("connection_options"):
+        context = device.get_config_context().get("nautobot_plugin_nornir", {}).get("connection_options") or {}
+        options = {**options, **context}
+    extras = (options.get(protocol) or {}).get("extras") or {}
+    defaults = VERIFICATION_DEFAULTS[protocol]
+    unknown = sorted(set(extras) - set(defaults))
+    if unknown:
+        raise YangSetupError(
+            f"Unknown {protocol} connection option for {device}: {', '.join(unknown)}. "
+            f"Use {', '.join(sorted(defaults))}."
+        )
+    return {**defaults, **extras}
 
 
 def open_adapter(device: Device, protocol: str, gnmi_origin: str | None = None, compiled=None):
@@ -68,12 +101,13 @@ def open_adapter(device: Device, protocol: str, gnmi_origin: str | None = None, 
         raise YangSetupError(f"{device} has no primary IP address.")
     host = str(address.host)
     username, password = device_credentials(device)
+    options = connection_options(device, protocol)
     if protocol == ProtocolChoices.GNMI:
-        return GnmiAdapter(host, username, password, origin=gnmi_origin)
+        return GnmiAdapter(host, username, password, origin=gnmi_origin, **options)
     if protocol == ProtocolChoices.NETCONF:
-        return NetconfAdapter(host, username, password, schema=compiled)
+        return NetconfAdapter(host, username, password, schema=compiled, **options)
     if protocol == ProtocolChoices.RESTCONF:
-        return RestconfAdapter(host, username, password)
+        return RestconfAdapter(host, username, password, **options)
     raise ValueError(f"No adapter for protocol {protocol}.")
 
 

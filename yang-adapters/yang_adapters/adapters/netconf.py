@@ -1,9 +1,13 @@
 """NETCONF adapter."""
 
+import base64
+import hmac
 from contextlib import contextmanager
+from pathlib import Path
 
 from ncclient import manager
 from ncclient.operations.rpc import RPCError
+from ncclient.transport.errors import SSHError
 
 from yang_adapters import discovery, paths, remediation
 from yang_adapters.constants import NETCONF_BASE_NS, YANG_LIBRARY_NS
@@ -11,6 +15,45 @@ from yang_adapters.schema import CompiledSchema
 from yang_adapters.types import CanonicalPath, Change, DiscoveredModules, RawResponse, SetResult
 
 YANG_LIBRARY_FILTER = f'<yang-library xmlns="{YANG_LIBRARY_NS}"/>'
+# Host key types to pin, most preferred first; any other type in the file comes after these.
+HOST_KEY_PREFERENCE = ("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521")
+
+
+def _host_matches(entry: str, names: set[str]) -> bool:
+    """Whether one `known_hosts` host entry, plain or OpenSSH-hashed (`|1|salt|hash`), names a host in `names`."""
+    if not entry.startswith("|1|"):
+        return entry in names
+    salt, _, digest = entry[3:].partition("|")
+    salt_bytes = base64.b64decode(salt)
+    # OpenSSH defines hashed host names as HMAC-SHA1; the hash only hides the name, it does not protect the key.
+    return any(
+        hmac.compare_digest(base64.b64encode(hmac.new(salt_bytes, name.encode(), "sha1").digest()).decode(), digest)
+        for name in names
+    )
+
+
+def known_host_key(known_hosts_file: str, host: str, port: int) -> str:
+    """Return the base64 host key recorded for `host` in an OpenSSH `known_hosts` file.
+
+    OpenSSH records a host on a port other than 22 as `[host]:port`; a bare `host` entry is accepted too.
+
+    Raises:
+        SSHError: When the file has no key for the host.
+    """
+    names = {host, f"[{host}]:{port}"}
+    found: dict[str, str] = {}
+    for line in Path(known_hosts_file).read_text(encoding="utf-8").splitlines():
+        fields = line.split()
+        # Comments, and `@cert-authority` or `@revoked` lines, are not plain host keys.
+        if len(fields) < 3 or fields[0].startswith(("#", "@")):
+            continue
+        hosts, key_type, key = fields[:3]
+        if any(_host_matches(entry, names) for entry in hosts.split(",")):
+            found.setdefault(key_type, key)
+    for key_type in (*HOST_KEY_PREFERENCE, *found):
+        if key_type in found:
+            return found[key_type]
+    raise SSHError(f"{known_hosts_file} has no host key for {host}.")
 
 
 def _roots(changes: list[Change]) -> list[CanonicalPath]:
@@ -31,12 +74,17 @@ class NetconfAdapter:
         password: str,
         *,
         port: int = 830,
-        hostkey_verify: bool = False,
+        hostkey_verify: bool = True,
+        known_hosts_file: str | None = None,
         timeout: int = 60,
         schema: CompiledSchema | None = None,
         confirm_timeout: int = 120,
     ):
-        """Store connection settings; `set_config` needs the device's compiled `schema` to render XML."""
+        """Store connection settings.
+
+        With `hostkey_verify`, the device's SSH host key must be in `known_hosts_file`, or in the user's
+        `~/.ssh/known_hosts` when no file is given. `set_config` needs the device's compiled `schema` to render XML.
+        """
         self.host = host
         self.schema = schema
         self.confirm_timeout = confirm_timeout
@@ -50,6 +98,7 @@ class NetconfAdapter:
             "allow_agent": False,
             "timeout": timeout,
         }
+        self._known_hosts_file = known_hosts_file if hostkey_verify else None
         self._namespaces: dict[str, str] | None = None
         self._open: manager.Manager | None = None
 
@@ -72,7 +121,13 @@ class NetconfAdapter:
                 yield session
 
     def _connect(self) -> manager.Manager:
-        return manager.connect(**self._connect_args)
+        connect_args = self._connect_args
+        if self._known_hosts_file:
+            # ncclient reads only `~/.ssh/known_hosts`; pinning the key from the given file makes it accept that key
+            # and no other.
+            host_key = known_host_key(self._known_hosts_file, connect_args["host"], connect_args["port"])
+            connect_args = {**connect_args, "hostkey_b64": host_key}
+        return manager.connect(**connect_args)
 
     def discover(self) -> DiscoveredModules:
         """Return the running datastore's modules from `/yang-library`."""

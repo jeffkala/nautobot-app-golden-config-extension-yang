@@ -138,6 +138,9 @@ PLUGINS_CONFIG = {
             "credentials": "nautobot_plugin_nornir.plugins.credentials.nautobot_secrets.CredentialsNautobotSecrets",
             "runner": {"plugin": "threaded", "options": {"num_workers": 20}},
         },
+        # Device config context can add `connection_options`; the lab uses it to turn on gNMI and NETCONF
+        # verification for its devices (lab/connection_options.yml).
+        "use_config_context": {"connection_options": True},
     },
     "nautobot_golden_config": {
         # YANG rules (ADR-0030): SR Linux backs up YANG paths through this app, and compliance normalizes them.

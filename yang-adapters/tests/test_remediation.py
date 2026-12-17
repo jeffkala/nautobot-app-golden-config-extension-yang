@@ -106,7 +106,7 @@ class GnmiSetConfigTest(unittest.TestCase):
         self.assertEqual(json.loads(dry.payload), {"replace": [[paths.to_gnmi("lab-sys:system/hostname"), "leaf1"]]})
         client_class.assert_not_called()
 
-        client = client_class.return_value.__enter__.return_value
+        client = client_class.return_value
         client.set.return_value = {"timestamp": 7}
         result = adapter.set_config(self.CHANGES, dry_run=False)
         self.assertTrue(result.committed)

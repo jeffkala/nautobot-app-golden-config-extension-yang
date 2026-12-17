@@ -16,6 +16,9 @@ from nautobot_golden_config_extension_yang.models import (
     restconf_tail,
 )
 
+# Golden Config's models module imports this app's custom compliance function, which imports this module, while
+# those models are still loading. So the functions here import `ComplianceRule` when they run, not at module load.
+
 
 class YangSetupError(LookupError):
     """Raised when a device has no schema to back up or check its YANG rules with."""
@@ -75,8 +78,7 @@ def yang_rule(rule, protocol: str) -> YangRule:
 
 def platform_rules(platform: Platform) -> dict[str, YangRule]:
     """Every `yang` rule of the platform, keyed by path."""
-    # Deferred to call time: Golden Config's models module imports the custom compliance function, which uses
-    # this module, while it is still loading.
+    # Imported at call time to break the Golden Config import cycle described at the top of this module.
     from nautobot_golden_config.models import ComplianceRule  # pylint: disable=import-outside-toplevel
 
     rules = ComplianceRule.objects.filter(platform=platform, config_type=ComplianceRuleConfigTypeChoice.TYPE_YANG)
@@ -91,8 +93,7 @@ def scope_paths(network_driver: str) -> list[str]:
 
     A rule on a path outside the catalog brings its module into scope on the next discovery (SPEC 6.0).
     """
-    # Deferred to call time: Golden Config's models module imports the custom compliance function, which uses
-    # this module, while it is still loading.
+    # Imported at call time to break the Golden Config import cycle described at the top of this module.
     from nautobot_golden_config.models import ComplianceRule  # pylint: disable=import-outside-toplevel
 
     scope = list(catalog_paths(network_driver))

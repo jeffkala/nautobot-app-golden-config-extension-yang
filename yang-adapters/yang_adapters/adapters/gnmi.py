@@ -1,6 +1,8 @@
 """gNMI adapter."""
 
 import json
+import ssl
+from contextlib import contextmanager
 
 from pygnmi.client import gNMIclient
 
@@ -8,7 +10,7 @@ from yang_adapters import discovery, paths, remediation
 from yang_adapters.types import CanonicalPath, Change, DiscoveredModules, RawResponse, SetResult
 
 
-class GnmiAdapter:
+class GnmiAdapter:  # pylint: disable=too-many-instance-attributes  # one attribute per connection setting
     """`Adapter` for gNMI servers."""
 
     protocol = "gnmi"
@@ -20,16 +22,22 @@ class GnmiAdapter:
         password: str,
         *,
         port: int = 57400,
-        skip_verify: bool = True,
+        verify: bool = True,
+        ca_file: str | None = None,
         timeout: int = 30,
         origin: str | None = None,
     ):
-        """Store connection settings; `origin` overrides the per-path default gNMI origin."""
+        """Store connection settings.
+
+        With `verify`, the device certificate must chain to a CA in `ca_file` (PEM), or in the system trust store
+        when `ca_file` is not given, and must name `host`. `origin` overrides the per-path default gNMI origin.
+        """
         self.host = host
         self.port = port
         self.username = username
         self.password = password
-        self.skip_verify = skip_verify
+        self.verify = verify
+        self.ca_file = ca_file or ssl.get_default_verify_paths().cafile
         self.timeout = timeout
         self.origin = origin
 
@@ -41,17 +49,51 @@ class GnmiAdapter:
         """Nothing to close."""
 
     def _client(self) -> gNMIclient:
+        if not self.verify:
+            return gNMIclient(
+                target=(self.host, self.port),
+                username=self.username,
+                password=self.password,
+                skip_verify=True,
+                gnmi_timeout=self.timeout,
+            )
+        if not self.ca_file:
+            raise ValueError("TLS verification is on, but no CA file was given and the system has no CA bundle.")
+        # Without `path_cert`, pygnmi downloads the device's own certificate and trusts it, which checks nothing.
+        # Given only `path_cert`, it uses that file as the root CAs for the TLS handshake.
         return gNMIclient(
             target=(self.host, self.port),
             username=self.username,
             password=self.password,
-            skip_verify=self.skip_verify,
+            path_cert=self.ca_file,
             gnmi_timeout=self.timeout,
         )
 
+    @contextmanager
+    def _connected(self):
+        client = self._client()
+        try:
+            client.connect()
+        # `connect` opens the channel and sends Capabilities. gRPC reports a failed TLS handshake only as a timeout,
+        # so the message keeps the original error and names the checks to make.
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            raise ConnectionError(
+                f"No gNMI connection to {self.host}:{self.port} ({type(error).__name__}: {error}). "
+                "Check that the port answers"
+                + (
+                    f" and that the device certificate is signed by a CA in {self.ca_file} and names {self.host}."
+                    if self.verify
+                    else "."
+                )
+            ) from error
+        try:
+            yield client
+        finally:
+            client.close()
+
     def discover(self) -> DiscoveredModules:
         """Return the models from the gNMI CapabilityResponse."""
-        with self._client() as client:
+        with self._connected() as client:
             return discovery.parse_gnmi_capabilities(client.capabilities())
 
     def fetch_schema(self, name: str, revision: str | None) -> str | None:  # pylint: disable=unused-argument
@@ -71,7 +113,7 @@ class GnmiAdapter:
             origin = gnmi_path.split(":/", 1)[0] if ":/" in gnmi_path else ""
             by_origin.setdefault(origin, []).append(gnmi_path)
         notifications = []
-        with self._client() as client:
+        with self._connected() as client:
             for origin, gnmi_paths in by_origin.items():
                 response = client.get(path=gnmi_paths, datatype="config", encoding="json_ietf")
                 # Replies leave the origin out of their paths; keep it so the first node's module can be resolved.
@@ -92,7 +134,7 @@ class GnmiAdapter:
         if dry_run or not changes:
             return SetResult(dry_run=dry_run, payload=payload)
         # pygnmi sends a `str` value as-is and JSON-encodes anything else, so values go as JSON text.
-        with self._client() as client:
+        with self._connected() as client:
             response = client.set(
                 delete=request["delete"] or None,
                 replace=[(path, json.dumps(value)) for path, value in request["replace"]] or None,

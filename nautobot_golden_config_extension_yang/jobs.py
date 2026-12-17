@@ -297,7 +297,7 @@ class RemediateYangDrift(Job):
             "Set, or one NETCONF confirmed commit, per protocol. A dry run shows the payloads and their digest; a "
             "push needs that digest and an approved run (an approval workflow on Scheduled Jobs for this job)."
         )
-        # Approval workflows refuse jobs flagged as having sensitive variables.
+        # Stays False because approval workflows reject jobs that set it; this job has no sensitive variables.
         has_sensitive_variables = False
 
     def run(self, *, devices, features=None, payload_digest="", dryrun=True):  # pylint: disable=arguments-differ

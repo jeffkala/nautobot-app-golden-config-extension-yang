@@ -70,4 +70,44 @@ sudo systemctl restart nautobot nautobot-worker nautobot-scheduler
 
 ## App Configuration
 
-The app has no settings in version `0.1.0a0`.
+The app has no settings of its own in version `0.1.0a0`.
+
+### Device Verification
+
+By default the app does not verify device identity: gNMI and RESTCONF accept any certificate, and NETCONF accepts any SSH host key. Turn verification on per device, the same way nautobot-plugin-nornir sets per-device connection options for `netmiko` or `napalm`: under `connection_options` in its `PLUGINS_CONFIG` for every device, or in a device's config context.
+
+| Connection option | `extras` keys |
+| ----------------- | ------------- |
+| `gnmi` | `verify`: `true` checks that the certificate chains to a trusted CA and names the device's primary IP address. `ca_file`: PEM file of the CAs that sign device certificates; leave it out to use the system trust store of the Nautobot workers. |
+| `netconf` | `hostkey_verify`: `true` checks the SSH host key. `known_hosts_file`: OpenSSH `known_hosts` file; leave it out to use `~/.ssh/known_hosts` of the user the workers run as. NETCONF on port 830 is recorded as `[address]:830`, which `ssh-keyscan -p 830 <address>` prints. |
+| `restconf` | `verify` and `ca_file`, as for `gnmi`. |
+
+To turn it on per device, let config context override the connection options:
+
+```python
+PLUGINS_CONFIG = {
+    "nautobot_plugin_nornir": {
+        "use_config_context": {"connection_options": True},
+        # ...
+    },
+}
+```
+
+Then add a config context for the devices, or for a location, role or other group of them:
+
+```json
+{
+    "nautobot_plugin_nornir": {
+        "connection_options": {
+            "gnmi": {"extras": {"verify": true, "ca_file": "/opt/nautobot/trust/device-ca.pem"}},
+            "netconf": {"extras": {"hostkey_verify": true, "known_hosts_file": "/opt/nautobot/trust/known_hosts"}}
+        }
+    }
+}
+```
+
+!!! note
+    Like nautobot-plugin-nornir, the app takes each protocol's entry whole: a config context entry for `gnmi` replaces the `gnmi` entry from `PLUGINS_CONFIG`; it does not merge into it. An unknown `extras` key fails the connection with a message that lists the keys it takes.
+
+!!! warning
+    Without verification, anyone who can intercept the management traffic can pose as a device and receive its credentials. Turn verification on for devices as their certificates and host keys are in place.
