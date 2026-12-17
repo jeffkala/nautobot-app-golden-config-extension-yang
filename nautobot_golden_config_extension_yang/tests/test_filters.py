@@ -11,7 +11,7 @@ class YangModuleFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disab
 
     queryset = models.YangModule.objects.all()
     filterset = filters.YangModuleFilterSet
-    generic_filter_tests = (("name",), ("revision",), ("namespace",), ("sha256",))
+    generic_filter_tests = (("name",), ("revision",), ("sha256",))
 
     @classmethod
     def setUpTestData(cls):
@@ -19,99 +19,21 @@ class YangModuleFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disab
 
     def test_q_search(self):
         self.assertEqual(self.filterset({"q": "srl_nokia"}, self.queryset).qs.count(), 1)
+        self.assertEqual(self.filterset({"q": "2024-09"}, self.queryset).qs.count(), 2)
 
 
-class SchemaSetFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disable=too-many-ancestors
-    """SchemaSet filters."""
+class YangSchemaFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disable=too-many-ancestors
+    """YangSchema filters."""
 
-    queryset = models.SchemaSet.objects.all()
-    filterset = filters.SchemaSetFilterSet
-    generic_filter_tests = (("fingerprint",), ("protocol",))
-
-    @classmethod
-    def setUpTestData(cls):
-        fixtures.create_schema_sets()
-
-    def test_q_search_fingerprint_prefix(self):
-        self.assertEqual(self.filterset({"q": "1111"}, self.queryset).qs.count(), 1)
-
-
-class SchemaMemberFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disable=too-many-ancestors
-    """SchemaMember filters."""
-
-    queryset = models.SchemaMember.objects.all()
-    filterset = filters.SchemaMemberFilterSet
-    generic_filter_tests = (("schema_set", "schema_set__id"), ("module", "module__id"))
+    queryset = models.YangSchema.objects.all()
+    filterset = filters.YangSchemaFilterSet
+    generic_filter_tests = (("fingerprint",), ("protocol",), ("platform", "software_version__platform__name"))
 
     @classmethod
     def setUpTestData(cls):
-        fixtures.create_schema_sets()
+        fixtures.create_schemas()
 
-
-class SchemaBindingFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disable=too-many-ancestors
-    """SchemaBinding filters."""
-
-    queryset = models.SchemaBinding.objects.all()
-    filterset = filters.SchemaBindingFilterSet
-    generic_filter_tests = (
-        ("software_version", "software_version__id"),
-        ("schema_set", "schema_set__id"),
-        ("platform", "software_version__platform__id"),
-        ("platform", "software_version__platform__name"),
-    )
-
-    @classmethod
-    def setUpTestData(cls):
-        fixtures.create_all()
-
-
-class ModuleAdoptionFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disable=too-many-ancestors
-    """ModuleAdoption filters."""
-
-    queryset = models.ModuleAdoption.objects.all()
-    filterset = filters.ModuleAdoptionFilterSet
-    generic_filter_tests = (("schema_set", "schema_set__id"), ("module", "module__id"))
-
-    @classmethod
-    def setUpTestData(cls):
-        fixtures.create_schema_sets()
-
-
-class TrackedPathFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disable=too-many-ancestors
-    """TrackedPath filters."""
-
-    queryset = models.TrackedPath.objects.all()
-    filterset = filters.TrackedPathFilterSet
-    generic_filter_tests = (("canonical_path",), ("schema_set", "schema_set__id"))
-
-    @classmethod
-    def setUpTestData(cls):
-        fixtures.create_schema_sets()
-
-
-class YangRuleExtensionFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disable=too-many-ancestors
-    """YangRuleExtension filters."""
-
-    queryset = models.YangRuleExtension.objects.all()
-    filterset = filters.YangRuleExtensionFilterSet
-    generic_filter_tests = (
-        ("canonical_path",),
-        ("compliance_rule", "compliance_rule__id"),
-        ("platform", "compliance_rule__platform__name"),
-    )
-
-    @classmethod
-    def setUpTestData(cls):
-        fixtures.create_all()
-
-
-class YangPlatformSettingFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disable=too-many-ancestors
-    """YangPlatformSetting filters."""
-
-    queryset = models.YangPlatformSetting.objects.all()
-    filterset = filters.YangPlatformSettingFilterSet
-    generic_filter_tests = (("platform", "platform__id"), ("platform", "platform__name"))
-
-    @classmethod
-    def setUpTestData(cls):
-        fixtures.create_all()
+    def test_q_search(self):
+        for value, count in (("25.", 2), ("nokia_srl_old", 1), ("no-such", 0)):
+            with self.subTest(value=value):
+                self.assertEqual(self.filterset({"q": value}, self.queryset).qs.count(), count)

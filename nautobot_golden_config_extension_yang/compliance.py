@@ -1,4 +1,4 @@
-"""Compliance for Golden Config `yang` rules with libyang normalization (Golden Config's `get_custom_compliance`).
+"""Compliance for YANG rules: Golden Config's `get_custom_compliance` (ADR-0043).
 
 Golden Config imports `get_custom_compliance` while its models module loads, so this module imports Golden
 Config's models only inside functions.
@@ -7,16 +7,12 @@ Config's models only inside functions.
 from types import SimpleNamespace
 
 from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
-from yang_adapters import normalize
+from yang_adapters import normalize, paths
+from yang_adapters.schema import CompiledSchema
 
+from nautobot_golden_config_extension_yang.backup import check_paths
 from nautobot_golden_config_extension_yang.compiled import using_schema
-from nautobot_golden_config_extension_yang.rules import (
-    YangRule,
-    YangSetupError,
-    bound_schema_set,
-    default_protocol,
-    yang_rule,
-)
+from nautobot_golden_config_extension_yang.rules import YangSetupError, device_schema, is_yang_rule, rule_paths
 
 
 def _result(compliance: bool, ordered: bool, missing="", extra="") -> dict:
@@ -29,44 +25,59 @@ def _result(compliance: bool, ordered: bool, missing="", extra="") -> dict:
     }
 
 
-def normalized_intended(compiled, settings: YangRule, intended: dict | None) -> tuple[str, dict, list[str]]:
-    """The rule's canonical path, its normalized intended document, and validation errors (then `{}`)."""
-    canonical = settings.canonical_path or normalize.restconf_to_canonical(compiled, settings.path)
-    errors = normalize.validate_document(compiled, intended or {}, canonical)
+def normalized_intended(compiled: CompiledSchema, path: str, document: dict | None) -> tuple[dict, list[str]]:
+    """The intended document for `path`, validated and normalized, and readable validation errors (then `{}`)."""
+    errors = normalize.validate_document(compiled, document or {}, path)
     if errors:
-        return canonical, {}, errors
-    document = normalize.normalize_document(compiled, intended or {}, canonical, strip_defaults=settings.strip_defaults)
-    return canonical, document, []
+        return {}, [f"`{path}`: {error}" for error in errors]
+    return normalize.normalize_document(compiled, document or {}, path), []
+
+
+def _intended_documents(device, rule_path_list: list[str], documents: dict) -> tuple[dict, list[str]]:
+    """Validate and normalize the intended document of each rule path, secrets masked; return it and the errors.
+
+    Raises:
+        YangSetupError: When the device has no YANG schema.
+        paths.PathError: When a rule path is not a valid canonical path.
+    """
+    yang_schema = device_schema(device)
+    intended = {}
+    with using_schema(yang_schema) as compiled:
+        errors = check_paths(compiled, device, yang_schema, rule_path_list)
+        if errors:
+            return intended, errors
+        for path in rule_path_list:
+            document, path_errors = normalized_intended(compiled, path, documents.get(path))
+            errors.extend(path_errors)
+            intended[path] = normalize.mask_secrets(document)
+    return intended, errors
 
 
 def get_custom_compliance(obj) -> dict:
-    """Compliance of one `ConfigCompliance`; rules that are not `yang` use Golden Config's own functions.
+    """Compliance of one `ConfigCompliance`; rules that are not YANG rules use Golden Config's own functions.
 
-    The intended document is validated and normalized against the device's SchemaSet the way backups are, the
-    rule's masking and ignored paths apply to both sides, and Golden Config's `yang` comparison reports the
-    differences. Invalid intended data, or a device without a schema, is non-compliant with the reason in
-    `missing`.
+    The intended document of each rule path is validated against the device's YANG schema and normalized the way
+    backups are, secrets masked, then compared with Golden Config's JSON comparison. Invalid intended data, or a
+    device without a schema, is non-compliant with the reason in `missing`.
     """
     # Deferred to call time: this function is imported while Golden Config's models module loads.
     from nautobot_golden_config.models import FUNC_MAPPER  # pylint: disable=import-outside-toplevel
 
     rule = obj.rule
-    if rule.config_type != ComplianceRuleConfigTypeChoice.TYPE_YANG:
+    if not is_yang_rule(rule):
         return FUNC_MAPPER[rule.config_type](obj=obj)
+    rule_path_list = rule_paths(rule)
     try:
-        settings = yang_rule(rule, default_protocol(obj.device.platform))
-        with using_schema(bound_schema_set(obj.device, settings.protocol)) as compiled:
-            _canonical, intended, errors = normalized_intended(compiled, settings, obj.intended)
-            if errors:
-                return _result(False, rule.config_ordered, missing=["Intended data is not valid:", *errors])
-    except (YangSetupError, ValueError) as error:
+        intended, errors = _intended_documents(obj.device, rule_path_list, obj.intended or {})
+    except (YangSetupError, paths.PathError) as error:
         return _result(False, rule.config_ordered, missing=[str(error)])
+    if errors:
+        return _result(False, rule.config_ordered, missing=["Intended data is not valid:", *errors])
+    actual_documents = obj.actual or {}
     # Normalization already sorted every list whose order does not matter, so order is compared as-is.
     normalized = SimpleNamespace(
-        actual=settings.apply(obj.actual or {}),
-        intended=settings.apply(intended),
-        rule=SimpleNamespace(config_ordered=True),
+        actual={path: actual_documents.get(path) or {} for path in rule_path_list}, intended=intended, ordered=False
     )
-    details = FUNC_MAPPER[ComplianceRuleConfigTypeChoice.TYPE_YANG](obj=normalized)
+    details = FUNC_MAPPER[ComplianceRuleConfigTypeChoice.TYPE_JSON](obj=normalized)
     details["ordered"] = rule.config_ordered
     return details

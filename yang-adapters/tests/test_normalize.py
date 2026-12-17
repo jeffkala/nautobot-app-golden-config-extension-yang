@@ -249,7 +249,10 @@ class RestconfPathTest(unittest.TestCase):
             normalize.require_in_schema(compiled, "lab-sys:system/ntp/server[address=192.0.2.1]/prefer")
             normalize.require_in_schema(compiled, "lab-sys:system/lab-log:logging")
             for outside in ("lab-other:settings", "lab-sys:system/nope"):
-                with self.subTest(outside=outside), self.assertRaisesRegex(paths.PathError, "not in the schema set"):
+                with (
+                    self.subTest(outside=outside),
+                    self.assertRaisesRegex(paths.PathError, "not in the compiled schema"),
+                ):
                     normalize.require_in_schema(compiled, outside)
 
 

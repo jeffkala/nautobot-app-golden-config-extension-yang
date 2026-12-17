@@ -487,7 +487,7 @@ In-scope modules are those named in catalog paths, plus their deviation modules 
 **Consequences:** Drift acceptance is generic and is a candidate to move upstream into Golden Config (ADR-0008); until then it lives here. Status is computed per row, so the report evaluates acceptances in Python rather than filtering in the database.
 
 ## ADR-0036: STIG XCCDF import produces a draft catalog
-**Status:** Accepted
+**Status:** Superseded by ADR-0047
 
 **Context:** SPEC 10 Phase 1.5 step 1 imports benchmark rules (DISA STIG XCCDF parsed directly) as id, title, severity, CLI audit check and CLI remediation, and step 2 classifies them as config, state or manual. Mapping to YANG paths is proven on the lab and reviewed by a person (steps 3 and 4), so imported rules cannot become compliance rules directly.
 
@@ -597,9 +597,11 @@ Path suggestions (Q5) are the CLI-to-Path Finder's ranking (ADR-0034): relevance
 
 - A YANG rule is a standard Golden Config `ComplianceRule`: `config_type` is `json`, `custom_compliance` is on, and `match_config` holds the canonical path (for example `openconfig-system:system/ntp`). There is no extension model, and `YangRuleExtension` is removed.
 - In v1 a platform is either CLI or YANG: all its rules are CLI rules, or all are JSON YANG rules. Mixed rule types on one platform are a future item (ADR-0047).
-- Backups come from Golden Config's "Backup Configurations" job. The app's `custom_dispatcher` class for the platform implements `get_config`. It reads every rule path of the platform over the device's protocol (ADR-0044) through `yang-adapters`, normalizes and masks the data as ADR-0031 describes, and returns one RFC 7951 JSON document, which Golden Config stores like any backup. If any path cannot be read, the device's backup fails with that path named. A partial document would let a missing path compare as compliant (ADR-0032).
-- Intended configurations come from Golden Config's "Generate Intended Configurations" job. The snippet pack ships one Jinja template per network driver. It renders the whole JSON document from the `security_baseline` config context and includes one snippet per control.
-- Compliance comes from Golden Config's job. `get_custom_compliance` selects the rule path at any depth from both documents (ADR-0008 item 1, done through the hook), validates intended against the device's schema with readable messages, and compares the normalized data. A validation failure becomes the result's message, so there is no separate validation job.
+- A platform is a YANG platform when Golden Config's `custom_dispatcher` setting maps its network driver to one of the app's dispatcher classes. Every JSON rule on a YANG platform is a YANG rule.
+- Backups come from Golden Config's "Backup Configurations" job. The app's `custom_dispatcher` class for the platform implements `get_config`. It reads every rule path of the platform over the device's protocol (ADR-0044) through `yang-adapters`, normalizes and masks the data as ADR-0031 describes, and returns one JSON document keyed by canonical path. Each key's value is the RFC 7951 document for that path, or `{}` when the device has nothing there. Golden Config stores it like any backup, and its JSON rules select their key by `match_config` without any change to Golden Config.
+- A path the device's software version does not have is left out of the backup with a warning, and that rule's compliance result says the release does not support the path. A read the device fails still fails the whole backup, so a device error never looks like an empty configuration (ADR-0032).
+- Intended configurations come from Golden Config's "Generate Intended Configurations" job. The pack ships one Jinja template per network driver. It renders a YAML document keyed by canonical path from the `security_baseline` config context, including one snippet per control. The dispatcher's `generate_config` renders it with Golden Config's own code, then stores it as JSON, so templates never have to produce JSON syntax.
+- Compliance comes from Golden Config's job. `get_custom_compliance` validates the intended document of each rule path against the device's schema with readable messages, normalizes it the way backups are, and compares it with Golden Config's own JSON comparison. A validation failure becomes the result's message, so there is no separate validation job.
 - Normalization is fixed in code: state is dropped, lists are sorted unless `ordered-by user`, defaults are stripped, and secret leaves are masked. Per-rule options are a future item.
 
 **Consequences:** Installing the app needs released Golden Config only. The lab's SR Linux platform is YANG-only, so the lab's two CLI rules and the `NETWORK_DRIVERS` mapping from ADR-0033 are removed. A deployment configures `custom_dispatcher`, `get_custom_compliance` and `get_custom_remediation` (ADR-0045), and the getting-started guide shows all three.
@@ -627,12 +629,12 @@ Two SR Linux releases produced 4 SchemaSets, 821 modules, 1,774 members, 28 adop
     - the fingerprint;
     - the compile status, compile log and missing imports;
     - the verification status of each rule path as JSON (status, node kind, leaf type, detail, time checked).
-- Discovery checks which protocols answer, using only capabilities or the NETCONF hello. It then reads the full inventory over the chosen protocol. Other protocols' module sets are not stored. Sources come from whichever protocol serves them, which on SR Linux is NETCONF `get-schema` on the same device (as in ADR-0028).
+- Discovery asks each protocol for its module inventory and keeps the answers in memory. It chooses the first that answered (gNMI, then NETCONF, then RESTCONF) and stores only that protocol's inventory. Sources come from whichever protocol serves them, which on SR Linux is NETCONF `get-schema` on the same device (as in ADR-0028).
 - `YangModule` stores in-scope sources only (SPEC 6.0), deduplicated on `(name, revision, sha256)`. The schema's inventory refers to them by those keys, and out-of-scope modules exist only in the inventory JSON.
-- After compiling the schema, discovery verifies every rule path of the platform with one configuration Get per path on the representative device. This replaces the "Verify YANG Tracked Paths" job.
+- After compiling the schema, discovery verifies every scope path (the catalog's paths and the platform's rule paths) with one configuration Get per path on the representative device. This replaces the "Verify YANG Tracked Paths" job.
 - The protocol can be overridden per device in config context, under the app's key: `{"nautobot_golden_config_extension_yang": {"protocol": "netconf"}}`. It is read with the same precedence as ADR-0041's connection options. There is no platform setting model.
 - These models are removed: SchemaSet, SchemaBinding, SchemaMember, ModuleAdoption, TrackedPath and YangPlatformSetting. The app is unreleased (0.1.0a0), so its initial migrations are rewritten instead of adding removal migrations. A development database is wiped and reseeded with `invoke lab-up`.
-- The Software Version YANG tab shows the schema (protocols, compile status, modules in scope), the status of each rule path, the path browser and the upgrade impact against another version.
+- The Software Version YANG tab shows the schema (protocols, compile status, modules in scope), the status of each rule path and the path browser. The YANG schema's "Upgrade Impact" tab compares it with another version's schema and runs pre-flight: it validates the stored intended configuration of each device on the source version against the target schema (MH-7), so pre-flight needs no job.
 
 **Consequences:** Discovery stores about one row per version, plus the in-scope sources. Two versions with identical module sets each get their own schema, but share the stored sources. Switching a version to another protocol needs a new discovery, because the other protocol's inventory is not stored. Upgrade impact and pre-flight (MH-7) compare two versions' schemas, as before.
 
@@ -667,7 +669,8 @@ Two SR Linux releases produced 4 SchemaSets, 821 modules, 1,774 members, 28 adop
 
 **Decision:**
 
-- The pack ships as Golden Config properties files (`compliance_features/` and `compliance_rules/`, in Golden Config's layout) generated from the reviewed catalog, together with the snippet pack. Users add it as a Git repository that provides Golden Config properties and Jinja templates. The import job is removed.
+- The pack ships in the app as `catalog/pack/`, laid out as a Git repository: Golden Config properties (`golden_config/compliance_features/` and `golden_config/compliance_rules/`), one intended template per network driver (`nokia_srl.j2`) and its snippets (`snippets/nokia_srl/<control>.j2`, one per control). `python -m nautobot_golden_config_extension_yang.pack` generates the properties and the template from the reviewed catalog, and a unit test fails while the committed files differ. Users add the pack as a Git repository that provides Golden Config properties and Jinja templates. The import job is removed.
+- The rules reference the platform by network driver (`platform_network_driver`), so the pack fits any platform name. Each rule has `config_type: json`, `custom_compliance: true` and `config_remediation: true`. The platform's remediation setting (type custom) is not in the pack, because Golden Config keys it by platform name.
 - Rules are created and edited in Golden Config's ComplianceRule form. A Nautobot custom validator on `ComplianceRule`, registered by the app, checks JSON rules that have `custom_compliance` on and whose platform has a discovered YANG schema. It rejects a path that is not in those schemas, with a readable message naming the closest paths. Paths that are in the schema but not yet verified are allowed; their status shows on the YANG tab and in the finder (MH-6).
 - The CLI-to-Path Finder stays (MH-4). Each result links to Golden Config's rule add form with the platform, config type, custom compliance and path already filled in.
 - The coverage report is removed. The catalog and the docs list, per platform, the controls that need CLI or do not apply (MH-3, MH-5).
@@ -688,8 +691,9 @@ Two SR Linux releases produced 4 SchemaSets, 821 modules, 1,774 members, 28 adop
 - The coverage report and the "Create YANG Rule" page (ADR-0046).
 - `YangRuleExtension` (ADR-0043), and `YangPlatformSetting` and `ModuleAdoption` (ADR-0044).
 - The jobs "Verify YANG Tracked Paths" (now part of discovery), "Validate YANG Intended Data" (now part of compliance), "Import YANG Control Pack" (ADR-0046) and "Remediate YANG Drift" (ADR-0045).
+- The "Import Benchmark (STIG XCCDF)" job (ADR-0036). It serves whoever curates the control catalog, not the network engineers running compliance, and its draft is only useful with the repository's lab mapping tooling. The XCCDF parser stays in `yang-adapters` (`yang_adapters.benchmark`), where catalog tooling can call it.
 
-The app's remaining job is "Discover YANG Schemas". Whether "Import Benchmark (STIG XCCDF)" (ADR-0036) stays is still open.
+The app's remaining job is "Discover YANG Schemas".
 
 Future items. Each needs a user problem the slimmer design cannot solve:
 
@@ -698,5 +702,6 @@ Future items. Each needs a user problem the slimmer design cannot solve:
 - **Per-rule normalization:** ignored paths, keeping defaults, and a gNMI origin per rule. It is a candidate for Golden Config's pre-compare hook (ADR-0008 item 5).
 - **More than one protocol's schema per version:** needed only if operators read different paths over different protocols.
 - **Drift acceptance in Golden Config:** ADR-0008 item 7.
+- **Benchmark import for catalog authors:** turn a STIG XCCDF file (or a licensed CIS export) into a draft catalog, as ADR-0036 did. It would come back as a catalog-author command next to `invoke lab-map-controls`, or in the app if organizations build packs inside Nautobot without the repository.
 
 **Consequences:** The app has one job, one main model (`YangSchema`, plus stored module sources), the CLI-to-Path Finder and the Software Version YANG tab. Everything else is Golden Config.

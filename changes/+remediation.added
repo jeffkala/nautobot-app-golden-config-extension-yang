@@ -1,1 +1,1 @@
-Added the "Remediate YANG Drift" job, which shows the gNMI or NETCONF payloads that fix non-compliant YANG rules in a dry run and pushes them, after approval, as one gNMI Set or one NETCONF confirmed commit.
+Added YANG remediation through Golden Config config plans: the remediation of a YANG rule lists the changes that fix it, and deploying an approved plan applies them as one gNMI Set, one NETCONF confirmed commit or one RESTCONF YANG Patch.

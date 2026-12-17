@@ -6,8 +6,7 @@ This document describes external dependencies and prerequisites for this App to 
 
 ### From the App to Other Systems
 
-- **Network devices over gNMI and NETCONF**: the app reads YANG module inventories and configuration from devices in Golden Config scope, using the credentials from each device's Secrets Group (through nautobot-plugin-nornir). Reads only; configuration push is a later, approval-gated feature.
-- **Public YANG catalogs**: when a device cannot serve module source (gNMI), sources are fetched from the [OpenConfig public models](https://github.com/openconfig/public) and [YangModels/yang](https://github.com/YangModels/yang) repositories.
+- **Network devices over gNMI, NETCONF and RESTCONF**: the app reads YANG module inventories and configuration from devices, and deploys approved config plans to them, using the credentials from each device's Secrets Group (through nautobot-plugin-nornir).
 
 ### From Other Systems to the App
 
@@ -15,4 +14,7 @@ None.
 
 ## Nautobot REST API endpoints
 
-The app does not add REST API endpoints in version `0.1.0a0`.
+The app adds read and delete endpoints for discovered records:
+
+- `/api/plugins/golden-config-extension-yang/yang-modules/`
+- `/api/plugins/golden-config-extension-yang/yang-schemas/`

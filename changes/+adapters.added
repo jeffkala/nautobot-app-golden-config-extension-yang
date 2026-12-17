@@ -1,1 +1,1 @@
-Added read-only gNMI and NETCONF adapters to `yang-adapters` with schema discovery, schema fingerprints, canonical path translation and recorded SR Linux fixtures.
+Added gNMI and NETCONF adapters to `yang-adapters` with schema discovery, schema fingerprints, canonical path translation and recorded SR Linux fixtures.

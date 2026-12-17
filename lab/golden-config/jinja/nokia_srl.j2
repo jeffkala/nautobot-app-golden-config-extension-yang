@@ -1,6 +1,0 @@
-{#- Full intended config for the lab's CLI rules, in SR Linux `info flat` form (MH-3: CLI and YANG rules on one
-    device). YANG rules render their own snippets under nokia_srl/.
-    The SoT query aliases `hostname: name`: Nornir takes a `name` variable as its task name, so `{{ name }}` would be
-    undefined here. #}
-set / system name host-name {{ hostname }}
-set / system information location "{{ location.name }}"

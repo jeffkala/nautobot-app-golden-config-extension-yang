@@ -1,0 +1,32 @@
+{#- Generated from catalog/controls.yml by `python -m nautobot_golden_config_extension_yang.pack`.
+    The intended YANG document of a `nokia_srl` device: one key per compliance rule path, each holding the
+    document its snippet renders. Golden Config's intended job renders this file, and the app's dispatcher
+    stores it as JSON. -#}
+"openconfig-system:system/ssh-server/config/enable":
+{% filter indent(2, true) %}{% include "snippets/nokia_srl/ssh-server-enabled.j2" %}{% endfilter %}{{ "\n" }}
+"openconfig-system:system/ssh-server/config/timeout":
+{% filter indent(2, true) %}{% include "snippets/nokia_srl/ssh-timeout.j2" %}{% endfilter %}{{ "\n" }}
+"srl_nokia-system:system/srl_nokia-aaa:aaa/authentication/password/lockout-policy/attempts":
+{% filter indent(2, true) %}{% include "snippets/nokia_srl/authentication-retries.j2" %}{% endfilter %}{{ "\n" }}
+"openconfig-system:system/aaa/authentication/config/authentication-method":
+{% filter indent(2, true) %}{% include "snippets/nokia_srl/aaa-login.j2" %}{% endfilter %}{{ "\n" }}
+"openconfig-system:system/aaa/server-groups":
+{% filter indent(2, true) %}{% include "snippets/nokia_srl/tacacs-servers.j2" %}{% endfilter %}{{ "\n" }}
+"openconfig-system:system/aaa/authentication/users":
+{% filter indent(2, true) %}{% include "snippets/nokia_srl/local-credentials-hashed.j2" %}{% endfilter %}{{ "\n" }}
+"openconfig-system:system/config/login-banner":
+{% filter indent(2, true) %}{% include "snippets/nokia_srl/login-banner.j2" %}{% endfilter %}{{ "\n" }}
+"openconfig-system:system/ntp/servers":
+{% filter indent(2, true) %}{% include "snippets/nokia_srl/ntp-servers.j2" %}{% endfilter %}{{ "\n" }}
+"openconfig-system:system/ntp/ntp-keys":
+{% filter indent(2, true) %}{% include "snippets/nokia_srl/ntp-authentication.j2" %}{% endfilter %}{{ "\n" }}
+"openconfig-system:system/logging/remote-servers":
+{% filter indent(2, true) %}{% include "snippets/nokia_srl/remote-syslog.j2" %}{% endfilter %}{{ "\n" }}
+"srl_nokia-system:system/srl_nokia-logging:logging/buffer":
+{% filter indent(2, true) %}{% include "snippets/nokia_srl/buffered-logging.j2" %}{% endfilter %}{{ "\n" }}
+"srl_nokia-system:system/srl_nokia-system-snmp:snmp/access-group":
+{% filter indent(2, true) %}{% include "snippets/nokia_srl/snmpv3-only.j2" %}{% endfilter %}{{ "\n" }}
+"srl_nokia-system:system/srl_nokia-json-rpc:json-rpc-server/network-instance[name=mgmt]/http/admin-state":
+{% filter indent(2, true) %}{% include "snippets/nokia_srl/http-management-disabled.j2" %}{% endfilter %}{{ "\n" }}
+"srl_nokia-system:system/srl_nokia-aaa:aaa/authentication/idle-timeout":
+{% filter indent(2, true) %}{% include "snippets/nokia_srl/session-timeout.j2" %}{% endfilter %}{{ "\n" }}

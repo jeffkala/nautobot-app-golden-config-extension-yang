@@ -14,7 +14,7 @@ Here you will find detailed instructions on how to **install** and **configure**
 
 ### Access Requirements
 
-Nautobot workers need network access to managed devices over gNMI and/or NETCONF, and HTTPS access to GitHub for public YANG catalogs. See [External Interactions](../user/external_interactions.md).
+Nautobot workers need network access to managed devices over gNMI, NETCONF or RESTCONF. See [External Interactions](../user/external_interactions.md).
 
 ## Install Guide
 
@@ -36,7 +36,8 @@ echo nautobot-app-golden-config-extension-yang >> local_requirements.txt
 Once installed, the app needs to be enabled in your Nautobot configuration. The following block of code below shows the additional configuration required to be added to your `nautobot_config.py` file:
 
 - Make sure `"nautobot_plugin_nornir"` and `"nautobot_golden_config"` are in the `PLUGINS` list, then append `"nautobot_golden_config_extension_yang"`.
-- Append the `"nautobot_golden_config_extension_yang"` dictionary to the `PLUGINS_CONFIG` dictionary and override any defaults.
+- Append the `"nautobot_golden_config_extension_yang"` dictionary to the `PLUGINS_CONFIG` dictionary.
+- In Golden Config's settings, map each YANG platform's network driver to the app's dispatcher, and set the custom compliance and remediation functions. A platform whose driver is mapped is a YANG platform: its JSON rules hold YANG paths.
 
 ```python
 # In your nautobot_config.py
@@ -48,9 +49,17 @@ PLUGINS_CONFIG = {
             "credentials": "nautobot_plugin_nornir.plugins.credentials.nautobot_secrets.CredentialsNautobotSecrets",
         },
     },
+    "nautobot_golden_config": {
+        "custom_dispatcher": {"nokia_srl": "nautobot_golden_config_extension_yang.dispatcher.NokiaSrlYang"},
+        "get_custom_compliance": "nautobot_golden_config_extension_yang.compliance.get_custom_compliance",
+        "get_custom_remediation": "nautobot_golden_config_extension_yang.remediation.get_custom_remediation",
+    },
     "nautobot_golden_config_extension_yang": {},
 }
 ```
+
+!!! note
+    Golden Config calls `get_custom_compliance` for every rule with custom compliance on; the app hands rules that are not on a YANG platform back to Golden Config's built-in comparison, so existing rules are unaffected. Golden Config calls `get_custom_remediation` only for platforms whose remediation setting has type **CUSTOM_REMEDIATION**; add one for each YANG platform.
 
 Once the Nautobot configuration is updated, run the Post Upgrade command (`nautobot-server post_upgrade`) to run migrations and clear any cache:
 

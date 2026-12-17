@@ -13,13 +13,13 @@
 
 ## Overview
 
-Golden Config – YANG Extension adds model-driven (YANG) configuration compliance to [Nautobot Golden Config](https://docs.nautobot.com/projects/golden-config/en/latest/). It discovers which YANG modules each software version actually supports, lets you adopt the modules you care about, and points Golden Config compliance rules at YANG paths instead of CLI sections. Configuration is retrieved over gNMI or NETCONF, normalized to RFC 7951 JSON with libyang, validated against the device's exact schema, and compared by Golden Config, so results show up in the same compliance views as CLI rules.
+Golden Config – YANG Extension adds model-driven (YANG) configuration compliance to [Nautobot Golden Config](https://docs.nautobot.com/projects/golden-config/en/latest/). It discovers which YANG modules each software version supports, and makes Golden Config's own jobs work over YANG: backups read each rule path over gNMI, NETCONF or RESTCONF, compliance validates intended data against the device's exact schema and compares normalized RFC 7951 JSON, and config plans fix drift in one transaction. Results show up in Golden Config's usual compliance views.
 
 The app is built for network engineers, not YANG developers: no model repositories to manage, no YANG to write, native and OpenConfig models treated equally, and normalization that ignores defaults and list order so diffs only show real drift. Golden Config is a hard dependency; this app adds only the YANG-specific parts.
 
 Device I/O, discovery and normalization live in [`yang-adapters`](https://github.com/jeffkala/nautobot-app-golden-config-extension-yang/tree/develop/yang-adapters), a plain Python library in this repository with no Nautobot dependency.
 
-> **Note:** The app is in early development (version `0.1.0a0`). The scaffolding, library skeleton and SR Linux lab are in place; discovery, adoption and compliance arrive in the next phases. See the [Release Notes](https://nautobot-app-golden-config-extension-yang.readthedocs.io/en/latest/admin/release_notes/).
+> **Note:** The app is in early development (version `0.1.0a0`) and targets Nokia SR Linux. See the [Release Notes](https://nautobot-app-golden-config-extension-yang.readthedocs.io/en/latest/admin/release_notes/).
 
 ## Documentation
 

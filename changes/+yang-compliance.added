@@ -1,1 +1,1 @@
-Added normalized compliance for Golden Config `yang` rules: defaults and list order no longer cause non-compliance, and invalid intended data is reported with a readable message.
+Added YANG compliance for Golden Config JSON rules: intended data is validated against the device's YANG schema with readable messages, and defaults and list order no longer cause non-compliance.

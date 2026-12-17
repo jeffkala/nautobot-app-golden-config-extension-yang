@@ -1,0 +1,114 @@
+# Generated from catalog/controls.yml by `python -m nautobot_golden_config_extension_yang.pack`.
+---
+- feature_slug: "ssh-server-enabled"
+  platform_network_driver: "nokia_srl"
+  description: "SSH server enabled, version 2 only"
+  config_type: "json"
+  match_config: "openconfig-system:system/ssh-server/config/enable"
+  custom_compliance: true
+  config_ordered: false
+  config_remediation: true
+- feature_slug: "ssh-timeout"
+  platform_network_driver: "nokia_srl"
+  description: "SSH idle timeout"
+  config_type: "json"
+  match_config: "openconfig-system:system/ssh-server/config/timeout"
+  custom_compliance: true
+  config_ordered: false
+  config_remediation: true
+- feature_slug: "authentication-retries"
+  platform_network_driver: "nokia_srl"
+  description: "Authentication retries (lockout after failed attempts)"
+  config_type: "json"
+  match_config: "srl_nokia-system:system/srl_nokia-aaa:aaa/authentication/password/lockout-policy/attempts"
+  custom_compliance: true
+  config_ordered: false
+  config_remediation: true
+- feature_slug: "aaa-login"
+  platform_network_driver: "nokia_srl"
+  description: "AAA enabled for login"
+  config_type: "json"
+  match_config: "openconfig-system:system/aaa/authentication/config/authentication-method"
+  custom_compliance: true
+  config_ordered: false
+  config_remediation: true
+- feature_slug: "tacacs-servers"
+  platform_network_driver: "nokia_srl"
+  description: "TACACS+ servers configured"
+  config_type: "json"
+  match_config: "openconfig-system:system/aaa/server-groups"
+  custom_compliance: true
+  config_ordered: false
+  config_remediation: true
+- feature_slug: "local-credentials-hashed"
+  platform_network_driver: "nokia_srl"
+  description: "Local credentials use strong hashed secrets"
+  config_type: "json"
+  match_config: "openconfig-system:system/aaa/authentication/users"
+  custom_compliance: true
+  config_ordered: false
+  config_remediation: true
+- feature_slug: "login-banner"
+  platform_network_driver: "nokia_srl"
+  description: "Login banner configured"
+  config_type: "json"
+  match_config: "openconfig-system:system/config/login-banner"
+  custom_compliance: true
+  config_ordered: false
+  config_remediation: true
+- feature_slug: "ntp-servers"
+  platform_network_driver: "nokia_srl"
+  description: "NTP servers configured"
+  config_type: "json"
+  match_config: "openconfig-system:system/ntp/servers"
+  custom_compliance: true
+  config_ordered: false
+  config_remediation: true
+- feature_slug: "ntp-authentication"
+  platform_network_driver: "nokia_srl"
+  description: "NTP authentication enabled"
+  config_type: "json"
+  match_config: "openconfig-system:system/ntp/ntp-keys"
+  custom_compliance: true
+  config_ordered: false
+  config_remediation: true
+- feature_slug: "remote-syslog"
+  platform_network_driver: "nokia_srl"
+  description: "Remote syslog servers configured"
+  config_type: "json"
+  match_config: "openconfig-system:system/logging/remote-servers"
+  custom_compliance: true
+  config_ordered: false
+  config_remediation: true
+- feature_slug: "buffered-logging"
+  platform_network_driver: "nokia_srl"
+  description: "Logging timestamps / buffered logging"
+  config_type: "json"
+  match_config: "srl_nokia-system:system/srl_nokia-logging:logging/buffer"
+  custom_compliance: true
+  config_ordered: false
+  config_remediation: true
+- feature_slug: "snmpv3-only"
+  platform_network_driver: "nokia_srl"
+  description: "SNMPv3 only; no v1/v2c communities"
+  config_type: "json"
+  match_config: "srl_nokia-system:system/srl_nokia-system-snmp:snmp/access-group"
+  custom_compliance: true
+  config_ordered: false
+  config_remediation: true
+- feature_slug: "http-management-disabled"
+  platform_network_driver: "nokia_srl"
+  description: "HTTP/HTTPS management server disabled or restricted"
+  config_type: "json"
+  match_config: "srl_nokia-system:system/srl_nokia-json-rpc:json-rpc-server/network-instance[name=mgmt]/http/admin-state"
+  custom_compliance: true
+  config_ordered: false
+  config_remediation: true
+- feature_slug: "session-timeout"
+  platform_network_driver: "nokia_srl"
+  description: "Session exec-timeout on lines"
+  config_type: "json"
+  match_config: "srl_nokia-system:system/srl_nokia-aaa:aaa/authentication/idle-timeout"
+  custom_compliance: true
+  config_ordered: false
+  config_remediation: true

@@ -1,15 +1,17 @@
 {% load helpers %}
 <table class="table table-hover table-sm mb-0">
-    <thead><tr><th>Path</th><th>Source</th><th>Verification</th><th></th></tr></thead>
+    <thead><tr><th>Path</th><th>Source</th><th>Discovery</th><th></th></tr></thead>
     <tbody>
-        {% for match in matches %}
+        {% for match, rule_url in matches %}
             <tr>
                 <td><code>{{ match.path }}</code>{% if match.cli %}<div class="text-muted small">{{ match.cli }}</div>{% endif %}</td>
                 <td>{% if match.source == "reviewed" %}<span class="badge bg-primary" title="Proven on the lab and reviewed">Reviewed mapping</span>{% else %}<span class="badge bg-secondary">Schema search</span>{% endif %}</td>
                 <td>{% include "nautobot_golden_config_extension_yang/inc/path_status.html" with status=match.status %}</td>
                 <td class="text-end">
-                    {% if perms.nautobot_golden_config_extension_yang.add_yangruleextension %}
-                        <a class="btn btn-sm btn-outline-primary" href="{% url 'plugins:nautobot_golden_config_extension_yang:yang_rule_create' %}?platform={{ platform.pk }}&path={{ match.path|urlencode }}">Create rule</a>
+                    {% if perms.nautobot_golden_config.add_compliancerule %}
+                        <a class="btn btn-sm btn-outline-primary" href="{{ rule_url }}">Create rule</a>
+                    {% else %}
+                        <button type="button" class="btn btn-sm btn-outline-primary" disabled title="You need permission to add compliance rules.">Create rule</button>
                     {% endif %}
                 </td>
             </tr>

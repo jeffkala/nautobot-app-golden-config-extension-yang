@@ -1,1 +1,0 @@
-Added the Verify YANG Tracked Paths job, which marks each tracked path as verified, empty or error from a configuration read.

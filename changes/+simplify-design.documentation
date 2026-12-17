@@ -1,1 +1,0 @@
-Documented the simplified design: YANG rules as Golden Config JSON rules, one YANG schema per software version, remediation through Golden Config config plans, and the removal of drift acceptance, module adoption and the coverage report.

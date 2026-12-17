@@ -30,8 +30,7 @@ include = [
 python = ">=3.11,<3.15"
 # Used for local development
 nautobot = ">=3.2.11,<4.0.0"
-# YANG rule type from nautobot/nautobot-app-golden-config#1185 until it is released (ADR-0030).
-nautobot-golden-config = { git = "https://github.com/nautobot/nautobot-app-golden-config.git", branch = "yang-compliance" }
+nautobot-golden-config = ">=3.1.0,<4.0.0"
 nautobot-plugin-nornir = ">=3.4.0,<4.0.0"
 yang-adapters = { path = "yang-adapters", develop = true }
 

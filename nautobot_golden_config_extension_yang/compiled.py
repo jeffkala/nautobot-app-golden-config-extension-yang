@@ -1,7 +1,7 @@
-"""A process-wide cache of compiled SchemaSets for backups and compliance.
+"""Compile YANG schemas, with a process-wide cache for backups, compliance and remediation.
 
 Compiling the SR Linux catalog scope takes about a second, and Golden Config computes compliance once per rule
-per device, so each SchemaSet is compiled once per process. A libyang context is not safe for concurrent use,
+per device, so each schema is compiled once per process. A libyang context is not safe for concurrent use,
 and Nornir runs devices in threads, so each cached schema is used by one thread at a time.
 """
 
@@ -10,12 +10,18 @@ from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from yang_adapters import schema
 from yang_adapters.schema import CompiledSchema
 
-from nautobot_golden_config_extension_yang.discovery import compile_schema_set
-from nautobot_golden_config_extension_yang.models import SchemaSet
+from nautobot_golden_config_extension_yang.models import YangSchema
 
 MAX_CACHED = 4
+
+
+def compile_schema(yang_schema: YangSchema) -> CompiledSchema:
+    """Compile a schema's stored in-scope sources with the features the device reported."""
+    sources = {module.name: module.source for module in yang_schema.in_scope_modules()}
+    return schema.compile_modules(sources, dict.fromkeys(sources, yang_schema.features))
 
 
 class _Entry:  # pylint: disable=too-few-public-methods
@@ -30,10 +36,10 @@ _registry = threading.Lock()
 
 
 @contextmanager
-def using_schema(schema_set: SchemaSet) -> Iterator[CompiledSchema]:
-    """Yield the compiled schema of `schema_set`, compiling it on first use; other threads wait meanwhile."""
+def using_schema(yang_schema: YangSchema) -> Iterator[CompiledSchema]:
+    """Yield `yang_schema` compiled, compiling it on first use; other threads wait meanwhile."""
     # The fingerprint changes with any module or source change, so an entry never goes stale.
-    key = (schema_set.pk, schema_set.fingerprint)
+    key = (yang_schema.pk, yang_schema.fingerprint)
     while True:
         evicted = []
         with _registry:
@@ -50,7 +56,7 @@ def using_schema(schema_set: SchemaSet) -> Iterator[CompiledSchema]:
             if entry.closed:
                 continue
             if entry.compiled is None:
-                entry.compiled = compile_schema_set(schema_set)
+                entry.compiled = compile_schema(yang_schema)
             yield entry.compiled
             return
 

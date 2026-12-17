@@ -4,6 +4,7 @@ import os
 import secrets
 from pathlib import Path
 
+import jinja2
 import requests
 import urllib3
 import yaml
@@ -12,6 +13,12 @@ from nautobot.dcim.models import Device, DeviceType, Location, LocationType, Man
 from nautobot.extras.choices import SecretsGroupAccessTypeChoices, SecretsGroupSecretTypeChoices
 from nautobot.extras.models import ConfigContext, Role, Secret, SecretsGroup, SecretsGroupAssociation, Status
 from nautobot.ipam.models import IPAddress, Namespace, Prefix
+from nautobot_golden_config.choices import RemediationTypeChoice
+from nautobot_golden_config.models import ComplianceFeature, ComplianceRule, RemediationSetting
+from nautobot_golden_config.utilities.helper import get_django_env
+
+from nautobot_golden_config_extension_yang.dispatcher import intended_document
+from nautobot_golden_config_extension_yang.pack import PACK_DIR
 
 # Must match lab/topology.clab.yml: srl1 runs the previous tag, srl2 the current one.
 CURRENT = os.getenv("SRL_TAG", "26.7.2")
@@ -85,6 +92,27 @@ def create_lab() -> tuple[Platform, dict[str, SoftwareVersion], dict[str, Device
         device.save()
         devices[name] = device
     return platform, versions, devices
+
+
+def create_pack(platform: Platform) -> None:
+    """Create the pack's features and rules for `platform`, as syncing the pack repository does."""
+    properties = PACK_DIR / "golden_config"
+    for features_file in sorted((properties / "compliance_features").glob("*.yml")):
+        for feature in yaml.safe_load(features_file.read_text()):
+            ComplianceFeature.objects.create(**feature)
+    rules_file = properties / "compliance_rules" / f"{platform.network_driver}.yml"
+    for rule in yaml.safe_load(rules_file.read_text()):
+        rule.pop("platform_network_driver")
+        feature = ComplianceFeature.objects.get(slug=rule.pop("feature_slug"))
+        ComplianceRule.objects.create(feature=feature, platform=platform, **rule)
+    RemediationSetting.objects.create(platform=platform, remediation_type=RemediationTypeChoice.TYPE_CUSTOM)
+
+
+def render_intended(platform: Platform, config_context: dict) -> dict:
+    """Render the pack's template in Golden Config's Jinja environment, as the intended job does."""
+    environment = get_django_env().overlay(loader=jinja2.FileSystemLoader(str(PACK_DIR)))
+    text = environment.get_template(f"{platform.network_driver}.j2").render(config_context=config_context)
+    return intended_document(text)
 
 
 class Srl2:

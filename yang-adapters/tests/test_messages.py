@@ -62,7 +62,7 @@ class DescribeTest(unittest.TestCase):
             ({"uptime": 4}, "leaf `uptime` under `/system`: it is read-only state data and cannot be configured."),
             (
                 {"hostnam": "a"},
-                "`hostnam` is not part of `/system` in this schema set; check the spelling, or whether this software version supports it.",
+                "`hostnam` is not part of `/system` in this YANG schema; check the spelling, or whether this software version supports it.",
             ),
         )
         for system, expected in cases:
@@ -80,6 +80,6 @@ class DescribeTest(unittest.TestCase):
     def test_unknown_module_and_unparsed_text(self):
         self.assertEqual(
             messages.describe('failed to parse data tree: No module named "nope" in the context. (line 1)'),
-            "`nope` is not a module of this schema set.",
+            "`nope` is not a module of this YANG schema.",
         )
         self.assertEqual(messages.describe("something else"), "something else")

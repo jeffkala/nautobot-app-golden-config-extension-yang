@@ -14,6 +14,7 @@ from nautobot_golden_config_extension_yang.tests.integration.lab import (
     PREVIOUS,
     SKIP_REASON,
     create_lab,
+    create_pack,
 )
 
 NTP_KEYS = "openconfig-system:system/ntp/ntp-keys"
@@ -21,11 +22,12 @@ NTP_KEYS = "openconfig-system:system/ntp/ntp-keys"
 
 @unittest.skipUnless(LAB_ENABLED, SKIP_REASON)
 class DiscoverSchemasLabTest(TransactionTestCase):
-    """Discover both lab releases over NETCONF and gNMI through the job."""
+    """Discover both lab releases through the job, with the pack's rules in scope."""
 
     def setUp(self):
         super().setUp()
         self.platform, self.versions, _devices = create_lab()
+        create_pack(self.platform)
         get_user_model().objects.create_superuser(username="test-user")
         self.job = Job.objects.get(job_class_name="DiscoverSchemas")
         self.job.enabled = True
@@ -39,46 +41,30 @@ class DiscoverSchemasLabTest(TransactionTestCase):
         self.assertEqual(result.status, JobResultStatusChoices.STATUS_SUCCESS, result.traceback)
         return result
 
-    def binding(self, version, protocol):
-        """The binding of `version` for `protocol`."""
-        return models.SchemaBinding.objects.get(software_version=self.versions[version], protocol=protocol)
-
-    def test_discovers_both_releases_over_both_protocols(self):
+    def test_discovers_both_releases(self):
         self.run_discovery()
         for version in (PREVIOUS, CURRENT):
-            for protocol in (choices.ProtocolChoices.NETCONF, choices.ProtocolChoices.GNMI):
-                with self.subTest(version=version, protocol=protocol):
-                    schema_set = self.binding(version, protocol).schema_set
-                    self.assertEqual(schema_set.compile_status, choices.CompileStatusChoices.OK, schema_set.compile_log)
-                    paths = set(schema_set.tracked_paths.values_list("canonical_path", flat=True))
-                    # Nokia's deviations mark OpenConfig NTP keys not supported on the previous release.
-                    self.assertEqual(NTP_KEYS in paths, version == CURRENT)
-                    self.assertGreaterEqual(len(paths), 13)
-        self.assertEqual(self.platform.yang_setting.default_protocol, choices.ProtocolChoices.GNMI)
-
-        # Same-revision source changes between the releases are flagged (MH-7).
-        self.assertIn(
-            "openconfig-mpls@2024-06-19: same revision as a stored module, different source",
-            self.binding(CURRENT, choices.ProtocolChoices.NETCONF).schema_set.compile_log,
-        )
-
-        # Probes read each tracked path: the lab sets a login banner and buffered logging, but no NTP keys.
-        verify = Job.objects.get(job_class_name="VerifyTrackedPaths")
-        verify.enabled = True
-        verify.save()
-        result = run_job_for_testing(verify, job_kwargs={"software_versions": [self.versions[CURRENT].pk]})
-        self.assertEqual(result.status, JobResultStatusChoices.STATUS_SUCCESS, result.traceback)
-        for protocol in (choices.ProtocolChoices.NETCONF, choices.ProtocolChoices.GNMI):
-            with self.subTest(probe=protocol):
-                statuses = dict(
-                    self.binding(CURRENT, protocol).schema_set.tracked_paths.values_list("canonical_path", "status")
-                )
+            with self.subTest(version=version):
+                yang_schema = models.YangSchema.objects.get(software_version=self.versions[version])
+                self.assertEqual(yang_schema.compile_status, choices.CompileStatusChoices.OK, yang_schema.compile_log)
+                # SR Linux has no RESTCONF server, so gNMI is chosen.
+                self.assertEqual(yang_schema.protocol, choices.ProtocolChoices.GNMI)
+                self.assertEqual(set(yang_schema.protocols), {"gnmi", "netconf"})
+                statuses = {path: entry["status"] for path, entry in yang_schema.path_status.items()}
+                # The lab sets a login banner and buffered logging; Nokia's deviations remove OpenConfig NTP keys
+                # from the previous release, and the current one has none configured.
                 self.assertEqual(statuses["openconfig-system:system/config/login-banner"], "verified")
                 self.assertEqual(statuses["srl_nokia-system:system/srl_nokia-logging:logging/buffer"], "verified")
-                self.assertEqual(statuses[NTP_KEYS], "empty")
+                self.assertEqual(statuses[NTP_KEYS], "not_in_schema" if version == PREVIOUS else "empty")
                 self.assertNotIn("error", statuses.values())
 
-        # A second run finds both releases unchanged and creates nothing.
-        schema_sets = set(models.SchemaSet.objects.values_list("pk", flat=True))
+        # Same-revision source changes between the releases are flagged (MH-7).
+        logs = "\n".join(models.YangSchema.objects.values_list("compile_log", flat=True))
+        self.assertIn("openconfig-mpls@2024-06-19: same revision as a stored module, different source", logs)
+
+        # A second run finds both releases unchanged and fetches nothing.
+        schemas = dict(models.YangSchema.objects.values_list("pk", "fingerprint"))
+        modules = models.YangModule.objects.count()
         self.run_discovery()
-        self.assertEqual(set(models.SchemaSet.objects.values_list("pk", flat=True)), schema_sets)
+        self.assertEqual(dict(models.YangSchema.objects.values_list("pk", "fingerprint")), schemas)
+        self.assertEqual(models.YangModule.objects.count(), modules)

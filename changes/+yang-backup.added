@@ -1,1 +1,1 @@
-Added YANG configuration backups for Golden Config YANG rules over gNMI or NETCONF, normalized with libyang and with secrets masked; rule paths outside the catalog bring their modules into the discovered schema.
+Added a Golden Config dispatcher for SR Linux that backs up each rule path over gNMI, NETCONF or RESTCONF as normalized JSON with secrets masked, and stores rendered intended data as JSON.

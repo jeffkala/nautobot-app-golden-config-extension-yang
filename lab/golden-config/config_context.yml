@@ -2,9 +2,7 @@
 # Intended data for the YANG lab (`invoke lab-up` loads it as the "YANG Lab Security Baseline" config context).
 # `security_baseline` is the hardened baseline the SR Linux snippet pack renders; the lab integration tests apply
 # the same settings with `lab/golden-config/baseline.cli`, so a hardened node is compliant on every control.
-# A freshly deployed node is not hardened, so the demo starts with drift to remediate or accept.
-# `config_command` makes Golden Config's CLI backup flat (`set / ...` lines) for the lab's CLI rules.
-config_command: "info flat"
+# A freshly deployed node is not hardened, so the demo starts with drift to remediate.
 security_baseline:
   ssh_server:
     enabled: true

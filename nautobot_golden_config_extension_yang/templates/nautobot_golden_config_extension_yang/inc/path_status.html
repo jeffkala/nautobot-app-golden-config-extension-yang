@@ -1,5 +1,5 @@
-{% if status == "verified" %}<span class="badge bg-success">Verified</span>
-{% elif status == "empty" %}<span class="badge bg-warning text-dark" title="The probe found the path but no data">Empty</span>
-{% elif status == "error" %}<span class="badge bg-danger">Error</span>
-{% elif status == "advertised" %}<span class="badge bg-info text-dark" title="In the schema, not probed yet">Advertised</span>
-{% else %}<span class="badge bg-light text-dark" title="No verification probe tracks this path">Not tracked</span>{% endif %}
+{% if status == "verified" %}<span class="badge bg-success" title="Discovery read data at this path">Verified</span>
+{% elif status == "empty" %}<span class="badge bg-warning text-dark" title="The path is in the schema, but the device had no data there">Empty</span>
+{% elif status == "error" %}<span class="badge bg-danger" title="The device rejected the read">Error</span>
+{% elif status == "not_in_schema" %}<span class="badge bg-danger" title="The software version does not have this path">Not in schema</span>
+{% else %}<span class="badge bg-light text-dark" title="Discovery has not read this path; add it to a rule and run discovery">Not read</span>{% endif %}

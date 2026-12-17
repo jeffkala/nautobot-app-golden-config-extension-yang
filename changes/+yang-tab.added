@@ -1,1 +1,1 @@
-Added a YANG tab to software versions to review schema sets, adopt or ignore modules in bulk, and browse and search schema paths.
+Added a YANG tab to software versions that shows the YANG schema, the status of each rule path, and a searchable tree of schema paths.

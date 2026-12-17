@@ -1,1 +1,1 @@
-Added the Discover YANG Schemas job, which reads each software version's YANG modules over NETCONF and gNMI, compiles the control catalog's modules, and binds the result to the version.
+Added the Discover YANG Schemas job, which reads each software version's module inventory over gNMI, NETCONF or RESTCONF, compiles the modules its rules and the control catalog need, and records whether each rule path returns data.

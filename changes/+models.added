@@ -1,1 +1,1 @@
-Added the YANG module, schema set, schema member, schema binding, module adoption, tracked path, YANG rule extension and YANG platform setting models, with REST API, UI views and navigation under Golden Config.
+Added the YANG module and YANG schema models, with read and delete REST API endpoints, list and detail views, and a YANG group under Golden Config navigation.

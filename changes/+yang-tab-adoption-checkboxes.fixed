@@ -1,1 +1,0 @@
-Fixed the Software Version YANG tab's module adoption form, which showed no selection checkboxes and sent an empty status, so Adopt Selected and Ignore Selected did nothing.

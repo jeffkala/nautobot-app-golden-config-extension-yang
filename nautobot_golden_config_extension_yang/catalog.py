@@ -54,7 +54,6 @@ def catalog_paths(network_driver: str) -> list[str]:
 
 
 MAPPINGS_DIR = Path(__file__).parent / "catalog" / "mappings"
-SNIPPETS_DIR = Path(__file__).parent / "catalog" / "snippets"
 
 
 @dataclass(frozen=True)
@@ -85,58 +84,3 @@ def reviewed_mappings(network_driver: str) -> tuple[ReviewedMapping, ...]:
         for control in yaml.safe_load(mapping_file.read_text())["controls"]
         if control.get("status") == "mapped"
     )
-
-
-@dataclass(frozen=True)
-class ControlCoverage:
-    """How one catalog control is enforced on a platform (SPEC Phase 1.5 step 6)."""
-
-    control: str
-    title: str
-    status: str  # One of COVERAGE_STATUSES.
-    path: str = ""
-    detail: str = ""
-    openconfig_paths: tuple[str, ...] = ()
-
-
-COVERAGE_STATUSES = {
-    "openconfig": "OpenConfig path",
-    "native": "Native path",
-    "cli": "No YANG path (CLI rule needed)",
-    "not-applicable": "Not applicable",
-    "unmapped": "Not mapped yet",
-}
-
-
-def coverage(network_driver: str) -> list[ControlCoverage]:
-    """Classify every catalog control for `network_driver`: OpenConfig, native, CLI only, N/A or unmapped."""
-    reviewed = {mapping.control: mapping for mapping in reviewed_mappings(network_driver)}
-    rows = []
-    for control in _controls():
-        mapping = control.get("platforms", {}).get(network_driver, {})
-        openconfig = reviewed[control["id"]].openconfig if control["id"] in reviewed else ()
-        if mapping.get("path"):
-            status = "openconfig" if mapping["path"].startswith("openconfig-") else "native"
-            detail = mapping.get("notes", "")
-        elif mapping.get("not_applicable"):
-            status, detail = "not-applicable", mapping["not_applicable"]
-        elif mapping.get("cli_only"):
-            status, detail = "cli", mapping["cli_only"]
-        else:
-            status, detail = "unmapped", ""
-        rows.append(
-            ControlCoverage(
-                control=control["id"],
-                title=control["title"],
-                status=status,
-                path=mapping.get("rule_path") or mapping.get("path", ""),
-                detail=detail,
-                openconfig_paths=openconfig,
-            )
-        )
-    return rows
-
-
-def catalog_drivers() -> list[str]:
-    """Return the network drivers the catalog maps any control for."""
-    return sorted({driver for control in _controls() for driver in control.get("platforms", {})})

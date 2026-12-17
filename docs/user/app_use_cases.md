@@ -4,85 +4,105 @@ This document describes common use-cases and scenarios for this App.
 
 ## General Usage
 
-The app adds YANG-specific steps to the usual Golden Config workflow: discover and adopt modules for a software version, point compliance rules at YANG paths, then run Golden Config backup, intended and compliance jobs as usual.
+The app turns a platform into a YANG platform for Golden Config. Once it is, the platform's JSON compliance rules hold YANG paths, and Golden Config's usual jobs back up, render, check and fix them:
+
+| Golden Config job | What the app does for a YANG platform |
+| ----------------- | ------------------------------------- |
+| Backup Configurations | Reads each rule path over gNMI, NETCONF or RESTCONF, normalizes it with libyang and masks secrets. |
+| Generate Intended Configurations | Stores the rendered YAML as JSON, keyed by rule path. |
+| Perform Configuration Compliance | Validates the intended data against the device's schema, normalizes it and compares it. |
+| Generate Config Plans (remediation) | Lists the changes that make the device match, one JSON change per line. |
+| Deploy Config Plans | Applies an approved plan's changes to the device in one transaction. |
+
+The app adds one job of its own, **Discover YANG Schemas**, and the pages under **Golden Config > YANG**.
+
+In v1 a platform is either CLI or YANG: all of its rules are CLI rules, or all are JSON rules holding YANG paths. Golden Config keeps one backup per device, so the two cannot be mixed on one device.
 
 ## Discovering YANG Schemas
 
-Run the **Discover YANG Schemas** job (Jobs > Golden Config – YANG). Like every Nautobot job it is installed disabled; enable it first. Select devices, software versions, or both. For each software version the job reads one device:
+Run **Discover YANG Schemas** with devices, software versions, or both. For each software version it reads one device; with **Per device type**, one device of each device type, for hardware whose deviations differ. Devices use their device type's schema when there is one, else their software version's:
 
-1. It lists the modules the device advertises over NETCONF and gNMI, using the device's Secrets Group through the nautobot-plugin-nornir credentials class configured for Golden Config.
-2. It fetches the source of the modules the control catalog needs, compiles them with the device's features and deviations, and records which catalog paths the version supports as tracked paths.
-3. It binds the result to the software version, creates module adoptions, and sets the platform's default protocol.
+1. It asks gNMI, NETCONF and RESTCONF for the device's module inventory, and keeps the first that answers in that order. The device's Secrets Group provides the credentials, through nautobot-plugin-nornir.
+2. It fetches the source of the modules the platform's rules and the control catalog need, with their imports and deviations, and compiles them. A module the device cannot serve comes from an earlier run, if one stored it.
+3. It reads every rule path once, with a configuration Get, and records whether the device returned data there.
 
-The job only reads from devices. Running it again for a version whose module set has not changed does nothing; select **Force** to fetch and compile again anyway. Results are under Golden Config > YANG; see the [data models](../models/schemaset.md) for what each record means.
+The job only reads from devices. Running it again for a version whose modules have not changed only reads the paths again; select **Force** to fetch and compile again anyway. Run it again after you add rules, so the new paths are verified.
 
-## Reviewing Modules on the YANG Tab
+To use a different protocol for some devices, set it in their config context:
 
-Each Software Version gets a **YANG** tab. It lists the schema sets bound to the version, one per protocol, with compile status and tracked path count. **Show Modules** picks which set the rest of the tab describes.
+```json
+{"nautobot_golden_config_extension_yang": {"protocol": "netconf"}}
+```
 
-- **Modules**: the catalog modules and their deviation modules, with adoption status. Select rows and click **Adopt Selected** or **Ignore Selected**; the app records who changed the status and when. This needs the change permission on module adoptions. A module whose source changed since the previous version arrives as **Needs Review**, with the path differences in its review detail.
-- **Paths**: a tree of every schema path of the adopted modules, with each node's kind and leaf type; nodes marked *state* are read-only. Use the search box to list every path of the set containing a string, adopted or not. The tree is built from the stored module sources when you open the tab and cached by fingerprint; it is not stored in the database.
-- **Upgrade Impact**: links to the impact report between this set and the other versions of the platform.
+## Reading the YANG Tab
 
-## Verifying Tracked Paths
+Each Software Version gets a **YANG** tab:
 
-Discovery records which catalog paths the schema supports. Whether the device holds data at a path is a separate question. The **Verify YANG Tracked Paths** job reads each tracked path from one device per selected software version, over each bound protocol, and sets its status:
+- **YANG Schemas**: the schemas discovered for the version, with the protocol, the protocols that answered and the compile status. **Select** picks the schema the rest of the tab describes.
+- **Rule Paths**: the status of each rule path from discovery: verified, empty, error or not in schema.
+- **Paths**: a tree of the schema's paths below the rule paths, with each node's kind and leaf type; nodes that are not configuration are marked. Use the search box to list every path of the schema containing a string.
 
-- **verified**: the device returned configuration at the path.
-- **empty**: the path is valid but nothing is configured there, such as NTP keys on a device without NTP authentication.
-- **error**: the device rejected the request or could not be reached; the reason is in the tracked path's detail.
+The **YANG Schemas** list under **Golden Config > YANG** has the same schemas for all platforms, with their modules, compile log and rule paths.
 
-The job uses configuration Gets only.
+## Upgrade Impact and Pre-flight
 
-## Upgrade Impact Report
+Before upgrading devices, open the current version's YANG schema, choose its **Upgrade Impact** tab, and pick the schema to compare with. The report shows:
 
-Open a schema set and its **Upgrade Impact** tab, or follow a link from the YANG tab, then choose the schema set to compare with (same platform and protocol). The report shows:
-
-- **Catalog Controls**: for each control, whether its path is unchanged, changed (with the paths added, removed or changed in type below it), added, removed, or not supported by either version.
+- **Catalog Controls**: for each control, whether its path is unchanged, changed (with the paths added, removed or changed in type below it), added, removed, or supported by neither version.
 - **Same Revision, Different Source**: modules whose revision date is the same in both versions but whose source differs. Revision dates alone would hide these changes.
 - **Newly Deviated Modules**: deviations present only in the target.
-- **Affected YANG Rules** and **Modules Needing Review** in the target set, with the number of devices on the source version.
+- **Affected Compliance Rules**: rules whose path changes, with the number of devices on the source version.
+- **Pre-flight**: each device on the source version, with its intended data validated against the target schema. A device that fails lists each error in plain language, so you can fix the intended data before the upgrade.
 
-## Creating YANG Rules
+## Adding Compliance Rules
 
-A Golden Config `yang` rule holds one RESTCONF path in its match config. There are three ways to get them, none of which needs YANG knowledge:
+A YANG rule is a standard Golden Config compliance rule on a YANG platform: config type **JSON**, **Custom Compliance** on, and one canonical path per line in **Config to Match**, such as `openconfig-system:system/ntp/servers`. There are two ways to get them, neither of which needs YANG knowledge:
 
-- **Import YANG Control Pack** (job): creates a compliance feature and YANG rule for every catalog control mapped for the platform's network driver. **Golden Config > YANG > Control Coverage** shows, per platform, which controls use an OpenConfig path, a native path, CLI, or do not apply. Existing rules of another type are never replaced; existing YANG rules are pointed at the pack's path only with **Overwrite**.
-- **CLI-to-Path Finder** (**Golden Config > YANG > CLI-to-Path Finder**): enter a CLI line, such as `set / system ntp server 192.0.2.1`, or keywords. Reviewed lab mappings come first, then matches from the platform's discovered schema. Between equally relevant paths, verified ones and OpenConfig ones rank higher. Each result links to **Create YANG Rule**.
-- **Create YANG Rule** (button on **YANG Rules**): pick the platform, an existing or new feature, and a path; the path field suggests schema paths as you type. A path the schema set does not contain is refused. A path no device has returned data for is refused unless you tick **Allow an unverified path**. Creating a rule needs the add permission on YANG rule extensions and Golden Config compliance rules, plus on compliance features for a new feature; object permission constraints, such as a platform limit, apply to each object created.
+- **The control pack** (see below) creates a feature and a rule for every control the catalog maps.
+- **CLI-to-Path Finder** (**Golden Config > YANG > CLI-to-Path Finder**): choose a platform, then enter a CLI line, such as `set / system ntp server 192.0.2.1`, or keywords. Reviewed mappings come first, then matches from the platform's discovered schemas. Between equally relevant paths, verified ones and OpenConfig ones rank higher. **Create rule** opens Golden Config's compliance rule form filled in for that path.
 
-Golden Config allows one rule per feature and platform, so a feature uses exactly one path per platform.
+When a rule on a YANG platform is saved, the app checks each path against the platform's schemas. A path that is not found is refused with the closest matching paths, and a list path that needs keys says so. Before the first discovery there is no schema, so nothing is checked.
+
+Golden Config allows one rule per feature and platform. Put several paths on separate lines of one rule when they belong to one feature.
 
 ## Validating Intended Data
 
-Golden Config's intended job renders each YANG rule's Jinja template into its own JSON file. The **Validate YANG Intended Data** job checks each of those documents against the device's schema set, or against a **Target software version** before an upgrade. Unknown nodes, read-only nodes and values of the wrong type fail the job with a readable message per error, such as "leaf `timeout` under `/system/ssh-server/config`: 99999 is out of range". Rules whose document has not been rendered are listed. Constraints that need the full configuration (mandatory nodes, `must`, leafrefs) are not checked. The job reads only Nautobot and the intended repository.
+Compliance validates each rule's intended data against the device's schema before comparing it. Unknown nodes, read-only nodes and values of the wrong type become the result's message, such as "leaf `timeout` under `/system/ssh-server/config`: 99999 is out of range". Constraints that need the full configuration (mandatory nodes, `must`, leafrefs) are not checked.
 
-## Accepting Drift
+## Fixing Drift with Config Plans
 
-A non-compliant result of any rule type can be accepted as a documented exception: click **Accept Drift** on the compliance result, then give a reason and an expiry date. The app records who accepted it. An acceptance covers the drift as it was; if the drift changes or the date passes, the result counts as unaccepted again. **Golden Config > YANG > Drift Report** shows compliant results, accepted drift and unaccepted drift separately. See [Drift Acceptance](../models/driftacceptance.md).
+Each non-compliant YANG result's remediation is the changes that would make the device match. Golden Config's **Generate Config Plans** job, with plan type **Remediation**, gathers them into a plan per device. Changes the app cannot make are listed as comments with the reason: intended data that is not valid, values that hold secrets, and paths the release does not have.
 
-## Remediating YANG Drift
+Golden Config deploys only approved plans. Change a plan's status to **Approved**, then run **Deploy Config Plans**. Each device's changes are applied in one transaction: one gNMI Set, or a NETCONF candidate commit with confirmed commit. If anything fails, the device is left unchanged. Run backup and compliance afterwards to confirm.
 
-The **Remediate YANG Drift** job makes non-compliant YANG rules match their intended data.
+We recommend an approval workflow on the **Deploy Config Plans** job as well, so that a second person approves each deployment. `invoke lab-up` creates one for the lab.
 
-1. Run it with **Dry run** ticked for the devices (and optionally features). The log shows, per device, the exact gNMI SetRequest or NETCONF `<config>` payloads and a payload digest; the payloads are also attached to the job result. Nothing is sent to devices.
-2. Run it again with dry run off and the digest. The run waits for approval from the approvers in the approval workflow definition for this job. Without an approved run, or if the payloads changed since the dry run, the job refuses to push.
-3. Once approved, each protocol's changes are applied in one transaction: one gNMI Set, or a NETCONF candidate commit with confirmed-commit that reads the configuration back before confirming. If anything fails, the transaction is not applied.
+The device validates each transaction as a whole. If a change refers to configuration that is not on the device and is not in the plan, the device rejects the whole transaction. On SR Linux, an NTP server's `key-id` refers to an NTP key, which holds a secret and so is never deployed. Configure the referenced items on the device first, or leave the dependent features out of the plan.
 
-Rules that ignore paths, have invalid intended data, or hold credentials (masked or not) are not remediated; the log gives the reason. Credentials never appear in the payloads the job logs and stores. The job plans only devices the user running it may change; others are logged and skipped. Run Golden Config backup and compliance afterwards to confirm.
+## Using the Control Pack
 
-The device validates each transaction as a whole. If a remediated rule refers to configuration that another rule holds and that rule is not remediated, the device rejects the whole transaction and nothing changes. For example, on SR Linux an NTP server's `key-id` refers to an NTP key, and an authentication method `tacacs` refers to the TACACS server group; both of those rules hold masked secrets, so they are skipped. The job log shows the device's error. Configure the referenced items on the device first, or leave the dependent features out with the **Features** field.
+The app ships a control pack for each supported network driver in `nautobot_golden_config_extension_yang/catalog/pack/`, laid out as a Git repository:
 
-## Importing a STIG Benchmark
+- `golden_config/compliance_features/` and `golden_config/compliance_rules/`: Golden Config properties with a feature and a JSON rule per control;
+- `nokia_srl.j2` and `snippets/nokia_srl/`: the intended template, with one snippet per control.
 
-The **Import Benchmark (STIG XCCDF)** job reads a DISA STIG XCCDF file (the `*-xccdf.xml` in the STIG zip). It attaches `draft_controls.yml`: configuration rules with their STIG check and fix text, ready for you to write the platform CLI and map on the lab with `invoke lab-map-controls`; and operational-state or manual rules listed separately. It creates nothing in Nautobot.
+To use it with your own devices:
 
-## Use-cases and common workflows
+1. Copy the pack into a Git repository and add it in Nautobot with the provided contents **Golden Config properties** and **jinja templates**. The sync creates the features and rules for every platform with network driver `nokia_srl`.
+2. Point your Golden Config setting's Jinja template path at `{{ obj.platform.network_driver }}.j2`.
+3. Describe your baseline in a `security_baseline` config context, as `lab/golden-config/config_context.yml` does.
+4. In **Golden Config > Remediation Settings**, add a setting for the platform with type **CUSTOM_REMEDIATION**, so config plans can be generated.
+5. Run **Discover YANG Schemas**, then Golden Config's jobs.
 
-- **Security baseline compliance**: enforce controls such as SSH, AAA, NTP, syslog and SNMP settings through YANG paths, with results shown next to existing CLI rules.
-- **Upgrade pre-flight**: before moving a device to a new software version, list the YANG paths that are added, removed or deviated and validate intended data against the target version.
-- **Controlled remediation**: review the exact payloads, get them approved, and push them transactionally.
+The controls the SR Linux pack does not check over YANG:
 
-## Screenshots
+| Control | Why |
+| ------- | --- |
+| `telnet-disabled` | SR Linux has no Telnet server. |
+| `legacy-services-disabled` | SR Linux has no IP source-route or similar legacy services. |
 
-Screenshots will be added with the first user-facing views.
+## Use-cases and Common Workflows
+
+- **Security baseline compliance**: check SSH, AAA, NTP, syslog and SNMP settings through YANG paths in Golden Config's compliance views.
+- **Upgrade pre-flight**: before moving devices to a new software version, see the paths that change and validate their intended data against the target version.
+- **Controlled remediation**: review the exact changes in a config plan, approve it, and apply it in one transaction.

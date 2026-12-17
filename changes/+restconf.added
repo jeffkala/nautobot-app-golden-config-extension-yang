@@ -1,1 +1,1 @@
-Added a RESTCONF adapter: discovery, configuration backups and remediation (as one YANG Patch) over RESTCONF for devices that support it.
+Added a RESTCONF adapter for discovery, backups and remediation on devices that support it.

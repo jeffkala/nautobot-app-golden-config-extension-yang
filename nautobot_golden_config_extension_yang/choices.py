@@ -17,22 +17,8 @@ class ProtocolChoices(ChoiceSet):
     )
 
 
-class ModuleOriginChoices(ChoiceSet):
-    """Where a module's YANG source came from."""
-
-    DEVICE = "device"
-    PUBLIC_CATALOG = "public_catalog"
-    UPLOADED = "uploaded"
-
-    CHOICES = (
-        (DEVICE, "Device"),
-        (PUBLIC_CATALOG, "Public catalog"),
-        (UPLOADED, "Uploaded"),
-    )
-
-
 class CompileStatusChoices(ChoiceSet):
-    """Result of compiling a SchemaSet's in-scope modules with libyang."""
+    """Result of compiling a YANG schema's in-scope modules with libyang."""
 
     PENDING = "pending"
     OK = "ok"
@@ -47,65 +33,17 @@ class CompileStatusChoices(ChoiceSet):
     )
 
 
-class AdoptionStatusChoices(ChoiceSet):
-    """Whether a module is used for rules on a SchemaSet."""
+class PathStatusChoices(ChoiceSet):
+    """What discovery found when it read a rule path from the representative device."""
 
-    DISCOVERED = "discovered"
-    ADOPTED = "adopted"
-    IGNORED = "ignored"
-    NEEDS_REVIEW = "needs_review"
-
-    CHOICES = (
-        (DISCOVERED, "Discovered"),
-        (ADOPTED, "Adopted"),
-        (IGNORED, "Ignored"),
-        (NEEDS_REVIEW, "Needs review"),
-    )
-
-
-class NodeKindChoices(ChoiceSet):
-    """YANG data node kinds."""
-
-    CONTAINER = "container"
-    LIST = "list"
-    LEAF = "leaf"
-    LEAF_LIST = "leaf-list"
-
-    CHOICES = (
-        (CONTAINER, "Container"),
-        (LIST, "List"),
-        (LEAF, "Leaf"),
-        (LEAF_LIST, "Leaf-list"),
-    )
-
-
-class TrackedPathStatusChoices(ChoiceSet):
-    """Verification probe result for a path."""
-
-    ADVERTISED = "advertised"
     VERIFIED = "verified"
     EMPTY = "empty"
     ERROR = "error"
+    NOT_IN_SCHEMA = "not_in_schema"
 
     CHOICES = (
-        (ADVERTISED, "Advertised"),
         (VERIFIED, "Verified"),
         (EMPTY, "Empty"),
         (ERROR, "Error"),
-    )
-
-
-class DriftAcceptanceStatusChoices(ChoiceSet):
-    """Whether a drift acceptance still covers its compliance result (computed, not stored)."""
-
-    ACTIVE = "active"
-    EXPIRED = "expired"
-    CHANGED = "changed"
-    RESOLVED = "resolved"
-
-    CHOICES = (
-        (ACTIVE, "Active"),
-        (EXPIRED, "Expired"),
-        (CHANGED, "Drift changed"),
-        (RESOLVED, "Resolved"),
+        (NOT_IN_SCHEMA, "Not in schema"),
     )

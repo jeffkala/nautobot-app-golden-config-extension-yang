@@ -1,1 +1,1 @@
-Added an upgrade impact report that compares the catalog paths, deviations and module sources of two schema sets.
+Added the Upgrade Impact tab on YANG schemas, which compares the catalog paths, deviations and module sources of two software versions and validates devices' intended data against the target version.

@@ -127,10 +127,6 @@ PLUGINS = [
 
 # Apps configuration settings. These settings are used by various Apps that the user may have installed.
 # Each key in the dictionary is the name of an installed App and its value is a dictionary of settings.
-# netutils has no config parser for SR Linux. Its `info flat` output is one `set / ...` line per leaf, which the
-# generic space-based `linux` parser sections correctly, so Golden Config CLI rules work on SR Linux (MH-3).
-NETWORK_DRIVERS = {"netutils_parser": {"nokia_srl": "linux"}}
-
 PLUGINS_CONFIG = {
     "nautobot_plugin_nornir": {
         "nornir_settings": {
@@ -143,9 +139,11 @@ PLUGINS_CONFIG = {
         "use_config_context": {"connection_options": True},
     },
     "nautobot_golden_config": {
-        # YANG rules (ADR-0030): SR Linux backs up YANG paths through this app, and compliance normalizes them.
+        # YANG platforms (ADR-0043, ADR-0045): this app's dispatcher backs up, renders intended data and deploys
+        # config plans for SR Linux; its compliance and remediation functions handle JSON rules on YANG platforms.
         "custom_dispatcher": {"nokia_srl": "nautobot_golden_config_extension_yang.dispatcher.NokiaSrlYang"},
         "get_custom_compliance": "nautobot_golden_config_extension_yang.compliance.get_custom_compliance",
+        "get_custom_remediation": "nautobot_golden_config_extension_yang.remediation.get_custom_remediation",
     },
     "nautobot_golden_config_extension_yang": {},
 }

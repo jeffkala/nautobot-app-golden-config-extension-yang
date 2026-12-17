@@ -53,7 +53,7 @@ def describe(error: str, compiled: CompiledSchema | None = None) -> str:
     if not match:
         module = re.search(r'No module named "([^"]+)"', text)
         if module:
-            return f"`{module.group(1)}` is not a module of this schema set."
+            return f"`{module.group(1)}` is not a module of this YANG schema."
         return text
     body, path = text[: match.start()].strip().rstrip("."), match.group("path")
     parent, name = _split(path)
@@ -86,7 +86,7 @@ def _structure_message(body: str, where: str, path: str, parent: str, name: str)
     """A message for a node in the wrong place or shape, or `None` for other errors."""
     unknown = re.match(r'Node "([^"]+)" not found as a child of "([^"]+)" node', body)
     if unknown:
-        return f"`{unknown.group(1)}` is not part of `{_readable(path)}` in this schema set; check the spelling, or whether this software version supports it."
+        return f"`{unknown.group(1)}` is not part of `{_readable(path)}` in this YANG schema; check the spelling, or whether this software version supports it."
     state = re.match(r'Unexpected data state node "([^"]+)"', body)
     if state:
         return f"{where}: it is read-only state data and cannot be configured."

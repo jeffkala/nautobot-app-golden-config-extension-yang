@@ -1,124 +1,131 @@
-"""Remediation plans for Golden Config `yang` rules (SPEC 10, Phase 3).
+"""Remediation for YANG rules through Golden Config's custom remediation and config plans (ADR-0045).
 
-A plan holds, per device, the changes that make each non-compliant YANG rule's configuration match its
-intended data, grouped into the transactions the adapters apply: one gNMI SetRequest, or one NETCONF
-confirmed commit, per protocol and gNMI origin.
+`get_custom_remediation` writes the changes that make a non-compliant result match its intended data as plan
+text: one JSON change per line (`{"operation", "path", "data"}`), and `#` lines for paths it cannot remediate.
+Golden Config's "Generate Config Plans" job collects that text into a config plan, and "Deploy Config Plans",
+which refuses unapproved plans, hands the approved text to the dispatcher's `merge_config`, which calls `push`.
 """
 
-import hashlib
-from dataclasses import dataclass, field
+import json
+from dataclasses import asdict
 
-from django.db.models import QuerySet
 from nautobot.dcim.models import Device
-from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
-from nautobot_golden_config.models import ConfigCompliance
-from yang_adapters import normalize, remediation
-from yang_adapters.types import Change, SetResult
+from yang_adapters import normalize, paths, remediation
+from yang_adapters.types import CanonicalPath, Change, SetResult
 
+from nautobot_golden_config_extension_yang.backup import check_paths
 from nautobot_golden_config_extension_yang.compiled import using_schema
 from nautobot_golden_config_extension_yang.compliance import normalized_intended
 from nautobot_golden_config_extension_yang.discovery import open_adapter
-from nautobot_golden_config_extension_yang.rules import YangSetupError, bound_schema_set, default_protocol, yang_rule
+from nautobot_golden_config_extension_yang.rules import (
+    YangSetupError,
+    device_protocol,
+    device_schema,
+    is_yang_rule,
+    rule_paths,
+)
+
+OPERATIONS = ("update", "replace", "delete")
 
 
-@dataclass
-class Transaction:
-    """Changes one adapter applies together, with the payload a dry run shows."""
-
-    protocol: str
-    gnmi_origin: str | None
-    features: list[str] = field(default_factory=list)
-    changes: list[Change] = field(default_factory=list)
-    payload: str = ""
+class PlanError(ValueError):
+    """Raised when config plan text is not a list of valid changes for the device."""
 
 
-@dataclass
-class DevicePlan:
-    """What remediation would change on one device, and what it cannot remediate."""
-
-    device: Device
-    transactions: list[Transaction] = field(default_factory=list)
-    skipped: dict[str, str] = field(default_factory=dict)
-
-    @property
-    def payloads(self) -> str:
-        """Every transaction's payload, labelled, in push order."""
-        return "\n\n".join(
-            f"# {transaction.protocol}{f' (origin {transaction.gnmi_origin})' if transaction.gnmi_origin else ''}: "
-            f"{', '.join(transaction.features)}\n{transaction.payload}"
-            for transaction in self.transactions
-        )
-
-
-def non_compliant_results(device: Device, features: QuerySet | None = None) -> QuerySet:
-    """The device's non-compliant Golden Config results for `yang` rules, optionally for some features."""
-    results = ConfigCompliance.objects.filter(
-        device=device, compliance=False, rule__config_type=ComplianceRuleConfigTypeChoice.TYPE_YANG
-    ).select_related("rule__feature", "rule__platform")
-    if features is not None:
-        results = results.filter(rule__feature__in=features)
-    return results.order_by("rule__feature__name")
-
-
-def plan_device(device: Device, features: QuerySet | None = None) -> DevicePlan:
-    """Build the device's remediation plan, with each transaction's dry-run payload, without connecting to it."""
-    plan = DevicePlan(device=device)
-    groups: dict[tuple[str, str | None], Transaction] = {}
-    for result in non_compliant_results(device, features):
-        name = result.rule.feature.name
-        try:
-            settings = yang_rule(result.rule, default_protocol(device.platform))
-            if settings.ignore_paths:
-                plan.skipped[name] = "the rule ignores paths, which replacing the whole node would remove"
-                continue
-            with using_schema(bound_schema_set(device, settings.protocol)) as compiled:
-                canonical, intended, errors = normalized_intended(compiled, settings, result.intended)
-                if errors:
-                    plan.skipped[name] = "the intended data is not valid: " + " ".join(errors)
-                    continue
-                # Payloads are logged and stored for review, so credentials stay out of them.
-                leaves = settings.secret_leaves or normalize.DEFAULT_SECRET_LEAVES
-                if normalize.mask_secrets(intended, leaves) != intended:
-                    plan.skipped[name] = "the intended data holds credentials; configure them on the device directly"
-                    continue
-                changes = remediation.changes_for(compiled, canonical, intended, result.actual or {})
-        except (YangSetupError, ValueError) as error:
-            plan.skipped[name] = str(error)
-            continue
-        if changes:
-            transaction = groups.setdefault(
-                (settings.protocol, settings.gnmi_origin), Transaction(settings.protocol, settings.gnmi_origin)
-            )
-            transaction.features.append(name)
-            transaction.changes.extend(changes)
+def get_custom_remediation(obj) -> str:
+    """The plan text for one non-compliant `ConfigCompliance` of a YANG rule; other rules get none."""
+    if not is_yang_rule(obj.rule):
+        return ""
+    device = obj.device
+    lines = []
     try:
-        for transaction in groups.values():
-            transaction.payload = _apply(device, transaction, dry_run=True).payload
-    except YangSetupError as error:
-        for transaction in groups.values():
-            for name in transaction.features:
-                plan.skipped[name] = str(error)
-        return plan
-    plan.transactions = list(groups.values())
-    return plan
+        yang_schema = device_schema(device)
+        with using_schema(yang_schema) as compiled:
+            errors = check_paths(compiled, device, yang_schema, rule_paths(obj.rule))
+            if errors:
+                return "\n".join(f"# Not remediated: {error}" for error in errors)
+            for path in rule_paths(obj.rule):
+                lines.extend(_path_lines(compiled, path, (obj.intended or {}).get(path), (obj.actual or {}).get(path)))
+    except (YangSetupError, paths.PathError) as error:
+        return f"# Not remediated: {error}"
+    return "\n".join(lines)
 
 
-def digest(plans: list[DevicePlan]) -> str:
-    """A short fingerprint of every payload, so an approved push applies exactly what the dry run showed."""
-    text = "\n".join(f"{plan.device.pk}\n{plan.payloads}" for plan in plans)
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
+def _path_lines(compiled, path: str, intended: dict | None, actual: dict | None) -> list[str]:
+    intended, errors = normalized_intended(compiled, path, intended)
+    if errors:
+        return [f"# Not remediated: the intended data for `{path}` is not valid. " + " ".join(errors)]
+    # Plans are stored and logged for review, so credentials stay out of them.
+    if normalize.mask_secrets(intended) != intended:
+        return [f"# Not remediated: the intended data for `{path}` holds credentials; configure them directly."]
+    try:
+        changes = remediation.changes_for(compiled, path, intended, actual or {})
+    except remediation.RemediationError as error:
+        return [f"# Not remediated: {error}"]
+    return [json.dumps(asdict(change), sort_keys=True) for change in changes]
 
 
-def _apply(device: Device, transaction: Transaction, dry_run: bool) -> SetResult:
-    with using_schema(bound_schema_set(device, transaction.protocol)) as compiled:
-        adapter = open_adapter(device, transaction.protocol, transaction.gnmi_origin, compiled=compiled)
-        if dry_run:
-            # Entering the adapter opens a session (NETCONF); a dry run only renders the payload.
-            return adapter.set_config(transaction.changes, dry_run=True)
-        with adapter:
-            return adapter.set_config(transaction.changes, dry_run=False)
+def parse_plan(text: str) -> list[Change]:
+    """The changes in config plan text; blank and `#` lines are skipped.
+
+    Raises:
+        PlanError: When a line is not a change object.
+    """
+    changes = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        try:
+            item = json.loads(line)
+            if item.get("operation") not in OPERATIONS or not isinstance(item.get("path"), str):
+                raise ValueError("needs an `operation` (update, replace or delete) and a `path`")
+            data = item.get("data")
+            if item["operation"] != "delete" and not isinstance(data, dict):
+                raise ValueError(f"a {item['operation']} needs `data`")
+        except (ValueError, AttributeError) as error:
+            raise PlanError(f"Line {number} of the config plan is not a change: {error}.") from error
+        changes.append(Change(operation=item["operation"], path=CanonicalPath(item["path"]), data=data))
+    return changes
 
 
-def push(plan: DevicePlan) -> list[SetResult]:
-    """Apply each transaction of the plan; the first failure raises and leaves later transactions unapplied."""
-    return [_apply(plan.device, transaction, dry_run=False) for transaction in plan.transactions]
+def validate_plan(compiled, changes: list[Change]) -> list[str]:
+    """Readable errors for changes outside the schema, with invalid data, or holding masked secrets."""
+    errors = []
+    for change in changes:
+        try:
+            normalize.require_in_schema(compiled, change.path)
+        except paths.PathError as error:
+            errors.append(str(error))
+            continue
+        if change.data is not None:
+            if normalize.mask_secrets(change.data) != change.data or normalize.MASKED_VALUE in json.dumps(change.data):
+                errors.append(f"The change to `{change.path}` holds credentials, which plans do not push.")
+            invalid = normalize.validate_document(compiled, change.data, change.path)
+            errors.extend(f"`{change.path}`: {error}" for error in invalid)
+    return errors
+
+
+def push(device: Device, changes: list[Change], adapter_factory=open_adapter) -> list[SetResult]:
+    """Validate `changes` against the device's schema and apply them.
+
+    gNMI applies one SetRequest per origin; NETCONF and RESTCONF apply all changes in one transaction.
+
+    Raises:
+        PlanError: When a change is not valid for the device's schema.
+    """
+    yang_schema = device_schema(device)
+    protocol = device_protocol(device, yang_schema)
+    groups: dict[str | None, list[Change]] = {}
+    for change in changes:
+        origin = paths.default_gnmi_origin(change.path) if protocol == "gnmi" else None
+        groups.setdefault(origin, []).append(change)
+    results = []
+    with using_schema(yang_schema) as compiled:
+        errors = validate_plan(compiled, changes)
+        if errors:
+            raise PlanError(" ".join(errors))
+        for group in groups.values():
+            with adapter_factory(device, protocol, compiled=compiled) as adapter:
+                results.append(adapter.set_config(group, dry_run=False))
+    return results

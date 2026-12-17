@@ -1,196 +1,130 @@
-"""Test remediation planning and the approval-gated "Remediate YANG Drift" job."""
+"""Test remediation plan text for YANG rules, and pushing approved plans."""
 
 import json
 from types import SimpleNamespace
-from unittest import mock
 
-from django.contrib.auth import get_user_model
-from django.contrib.contenttypes.models import ContentType
-from django.utils import timezone
-from nautobot.apps.testing import TransactionTestCase, run_job_for_testing
-from nautobot.dcim.models import Device
-from nautobot.extras.choices import ApprovalWorkflowStateChoices, JobExecutionType, JobResultStatusChoices
-from nautobot.extras.models import ApprovalWorkflow, ApprovalWorkflowDefinition, Job, ScheduledJob
-from nautobot.users.models import ObjectPermission
-from nautobot_golden_config.models import ComplianceFeature, ConfigCompliance
-from yang_adapters.types import SetResult
+from nautobot.apps.testing import TestCase
+from yang_adapters.types import Change
 
 from nautobot_golden_config_extension_yang import compiled
-from nautobot_golden_config_extension_yang.discovery import SchemaDiscovery
-from nautobot_golden_config_extension_yang.jobs import run_is_approved
-from nautobot_golden_config_extension_yang.remediation import digest, plan_device
-from nautobot_golden_config_extension_yang.rules import YangSetupError
+from nautobot_golden_config_extension_yang.backup import collect_documents
+from nautobot_golden_config_extension_yang.remediation import PlanError, get_custom_remediation, parse_plan, push
 from nautobot_golden_config_extension_yang.tests import fixtures
-from nautobot_golden_config_extension_yang.tests.test_discovery import DEVIATIONS, TYPES, factory
-from nautobot_golden_config_extension_yang.tests.test_yang_rules import CATALOG, SYSTEM
 
-ACTUAL_NTP = {"lab-sys:ntp": {"enabled": True, "server": [{"address": "192.0.2.9"}]}}
 INTENDED_NTP = {"lab-sys:ntp": {"enabled": True, "server": [{"address": "192.0.2.1", "prefer": True}]}}
 
 
-class FakeAdapter:
-    """Renders the changed paths as the payload and records pushes."""
+@fixtures.yang_platform
+class RemediationPlanTest(TestCase):
+    """Non-compliant YANG results become one JSON change per line; what cannot be remediated is a `#` line."""
 
-    def __init__(self, fail=False):
-        self.fail = fail
-        self.pushed = []
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc_info):
-        pass
-
-    def set_config(self, changes, dry_run=True):
-        """Record a push; fail it when asked to."""
-        if not dry_run:
-            if self.fail:
-                raise ConnectionError("commit rejected")
-            self.pushed.append(changes)
-        payload = json.dumps([[change.operation, change.path] for change in changes])
-        return SetResult(dry_run=dry_run, payload=payload, committed=not dry_run, detail="Committed.")
-
-
-@mock.patch("nautobot_golden_config_extension_yang.rules.catalog_paths", return_value=CATALOG)
-class RemediationTest(TransactionTestCase):
-    """Non-compliant YANG results become reviewed payloads; pushing needs an approved run and the reviewed digest."""
+    @classmethod
+    def setUpTestData(cls):
+        cls.platform, cls.devices, cls.rules = fixtures.create_lab()
 
     def setUp(self):
         super().setUp()
         compiled.clear()
         self.addCleanup(compiled.clear)
-        self.platform, devices = fixtures.create_lab_devices()
-        self.device = devices[0]
-        with mock.patch("nautobot_golden_config_extension_yang.rules.catalog_paths", return_value=CATALOG):
-            SchemaDiscovery(
-                adapter_factory=factory({"lab-types": TYPES, "lab-sys": SYSTEM, "lab-dev": DEVIATIONS})
-            ).run(self.device)
-            ntp = fixtures.yang_rule(
-                ComplianceFeature.objects.create(name="ntp", slug="ntp"), self.platform, "lab-sys:system/ntp"
-            )
-            aaa = fixtures.yang_rule(
-                ComplianceFeature.objects.create(name="aaa", slug="aaa"), self.platform, "lab-sys:system/aaa"
-            )
-            for rule, actual, intended in (
-                (ntp, ACTUAL_NTP, INTENDED_NTP),
-                (aaa, {}, {"lab-sys:aaa": {"user": [{"name": "admin", "password": "<masked>"}]}}),
-            ):
-                ConfigCompliance.objects.create(device=self.device, rule=rule, actual=actual, intended=intended)
-        self.adapter = FakeAdapter()
-        patcher = mock.patch(
-            "nautobot_golden_config_extension_yang.remediation.open_adapter", return_value=self.adapter
-        )
-        self.open_adapter = patcher.start()
-        self.addCleanup(patcher.stop)
-        self.user = get_user_model().objects.create_superuser(username="remediation-user")
-        self.job = Job.objects.get(job_class_name="RemediateYangDrift")
-        self.job.enabled = True
-        self.job.save()
+        self.device = self.devices[1]
+        self.actual, _ = collect_documents(self.device, adapter_factory=fixtures.adapter_factory())
 
-    def run_job(self, **kwargs):
-        """Run the job for the test device as a superuser."""
-        return run_job_for_testing(
-            self.job, username=self.user.username, job_kwargs={"devices": [self.device.pk], **kwargs}
+    def plan(self, slug, intended, device=None):
+        """The plan text for the rule `slug` against the backup."""
+        return get_custom_remediation(
+            SimpleNamespace(rule=self.rules[slug], device=device or self.device, actual=self.actual, intended=intended)
         )
 
-    def test_plan_groups_changes_and_skips_unsafe_rules(self, _catalog):
-        plan = plan_device(self.device)
-        self.assertEqual(plan.skipped.keys(), {"aaa"})
-        self.assertIn("masked values", plan.skipped["aaa"])
-        (transaction,) = plan.transactions
-        self.assertEqual((transaction.protocol, transaction.features), ("gnmi", ["ntp"]))
+    def test_plan_lines_are_changes_the_deploy_job_reads_back(self):
+        text = self.plan("ntp", {fixtures.NTP: INTENDED_NTP})
+        changes = parse_plan(text)
         # A container is replaced as a whole at the rule path.
-        self.assertEqual(json.loads(transaction.payload), [["replace", "lab-sys:system/ntp"]])
-        self.assertEqual(self.adapter.pushed, [])
+        self.assertEqual([(change.operation, change.path) for change in changes], [("replace", fixtures.NTP)])
+        self.assertEqual(json.loads(text.splitlines()[0])["data"], INTENDED_NTP)
 
-    def test_credentials_in_intended_data_are_never_planned(self, _catalog):
-        ConfigCompliance.objects.filter(rule__feature__name="aaa").update(
-            intended={"lab-sys:aaa": {"user": [{"name": "admin", "password": "clear-text-value"}]}}
-        )
-        plan = plan_device(self.device)
-        self.assertIn("holds credentials", plan.skipped["aaa"])
-        self.assertNotIn("clear-text-value", plan.payloads)
-
-    def test_device_setup_errors_skip_its_rules(self, _catalog):
-        self.open_adapter.side_effect = YangSetupError(f"{self.device} has no primary IP address.")
-        plan = plan_device(self.device)
-        self.assertEqual(plan.transactions, [])
-        self.assertIn("no primary IP address", plan.skipped["ntp"])
-
-    def test_devices_the_user_cannot_change_are_not_remediated(self, _catalog):
-        viewer = get_user_model().objects.create_user(username="remediation-viewer")
-        permission = ObjectPermission.objects.create(name="View devices", actions=["view"])
-        permission.object_types.add(ContentType.objects.get_for_model(Device))
-        permission.users.add(viewer)
-        result = run_job_for_testing(
-            self.job, username=viewer.username, job_kwargs={"devices": [self.device.pk], "dryrun": True}
-        )
-        self.assertEqual(result.status, JobResultStatusChoices.STATUS_SUCCESS, result.traceback)
-        self.assertTrue(result.job_log_entries.filter(message__contains="permission to change this device").exists())
-        self.assertFalse(result.files.filter(name="remediation_payloads.txt").exists())
-
-    def test_dry_run_shows_payloads_and_digest(self, _catalog):
-        result = self.run_job(dryrun=True)
-        self.assertEqual(result.status, JobResultStatusChoices.STATUS_SUCCESS, result.traceback)
-        fingerprint = digest([plan_device(self.device)])
-        self.assertTrue(result.job_log_entries.filter(message__contains=fingerprint).exists())
-        self.assertIn("lab-sys:system/ntp", result.files.get(name="remediation_payloads.txt").file.read().decode())
-        self.assertEqual(self.adapter.pushed, [])
-
-    def test_push_needs_approval_and_the_reviewed_digest(self, _catalog):
-        fingerprint = digest([plan_device(self.device)])
+    def test_what_cannot_be_remediated_is_a_comment(self):
         cases = (
-            (False, fingerprint, "needs an approved run"),
-            (True, "0000000000000000", "payloads changed since the dry run"),
+            (
+                "aaa",
+                {fixtures.AAA: {"lab-sys:aaa": {"user": [{"name": "admin", "password": "clear"}]}}},
+                "holds credentials",
+            ),
+            ("ntp", {fixtures.NTP: {"lab-sys:ntp": {"servers": []}}}, "is not valid"),
         )
-        for approved, given, message in cases:
-            with (
-                self.subTest(approved=approved),
-                mock.patch("nautobot_golden_config_extension_yang.jobs.run_is_approved", return_value=approved),
-            ):
-                result = self.run_job(dryrun=False, payload_digest=given)
-                self.assertEqual(result.status, JobResultStatusChoices.STATUS_FAILURE)
-                self.assertTrue(result.job_log_entries.filter(message__contains=message).exists())
-        self.assertEqual(self.adapter.pushed, [])
+        for slug, intended, reason in cases:
+            with self.subTest(slug=slug):
+                text = self.plan(slug, intended)
+                self.assertTrue(text.startswith("# Not remediated:"), text)
+                self.assertIn(reason, text)
+                self.assertNotIn('"clear"', text)
+                self.assertEqual(parse_plan(text), [])
+        text = self.plan("system", {fixtures.HOSTNAME: {"lab-sys:hostname": "lab9"}}, device=self.devices[0])
+        self.assertIn(f"`{fixtures.BANNER}` is not in the YANG schema of", text)
 
-        with mock.patch("nautobot_golden_config_extension_yang.jobs.run_is_approved", return_value=True):
-            result = self.run_job(dryrun=False, payload_digest=fingerprint)
-        self.assertEqual(result.status, JobResultStatusChoices.STATUS_SUCCESS, result.traceback)
+    def test_other_rules_have_no_plan(self):
+        rule = self.rules["ntp"]
+        rule.platform.network_driver = "cisco_ios"
         self.assertEqual(
-            [[change.path for change in changes] for changes in self.adapter.pushed], [["lab-sys:system/ntp"]]
+            get_custom_remediation(SimpleNamespace(rule=rule, device=self.device, actual={}, intended={})), ""
         )
 
-    def test_failed_push_fails_the_job(self, _catalog):
-        self.adapter.fail = True
-        with mock.patch("nautobot_golden_config_extension_yang.jobs.run_is_approved", return_value=True):
-            result = self.run_job(dryrun=False, payload_digest=digest([plan_device(self.device)]))
-        self.assertEqual(result.status, JobResultStatusChoices.STATUS_FAILURE)
-        self.assertTrue(result.job_log_entries.filter(message__contains="commit rejected").exists())
 
-    def test_run_is_approved(self, _catalog):
-        scheduled = ScheduledJob.create_schedule(
-            self.job,
-            self.user,
-            interval=JobExecutionType.TYPE_IMMEDIATELY,
-            start_time=timezone.now(),
-            job_kwargs={"devices": [str(self.device.pk)]},
-        )
-        self.assertFalse(run_is_approved(SimpleNamespace(scheduled_job=None)))
-        self.assertFalse(run_is_approved(SimpleNamespace(scheduled_job=scheduled)))
-        scheduled_job_type = ContentType.objects.get_for_model(ScheduledJob)
-        definition = ApprovalWorkflowDefinition.objects.create(
-            name="YANG Remediation",
-            model_content_type=scheduled_job_type,
-            model_constraints={"job_model__job_class_name": "RemediateYangDrift"},
-        )
-        for state, approved in (
-            (ApprovalWorkflowStateChoices.PENDING, False),
-            (ApprovalWorkflowStateChoices.APPROVED, True),
+class ParsePlanTest(TestCase):
+    """Plan text is checked line by line before anything is pushed."""
+
+    def test_comments_and_blank_lines_are_skipped(self):
+        text = '# Not remediated: reason\n\n{"operation": "delete", "path": "lab-sys:system/ntp"}\n'
+        self.assertEqual(parse_plan(text), [Change(operation="delete", path="lab-sys:system/ntp", data=None)])
+
+    def test_lines_that_are_not_changes_are_rejected(self):
+        for line in (
+            "set / system ntp",
+            '{"operation": "merge", "path": "lab-sys:system/ntp"}',
+            '{"operation": "update", "path": "lab-sys:system/ntp"}',
+            "[1, 2]",
         ):
-            ApprovalWorkflow.objects.update_or_create(
-                approval_workflow_definition=definition,
-                object_under_review_content_type=scheduled_job_type,
-                object_under_review_object_id=scheduled.pk,
-                defaults={"current_state": state, "user": self.user},
-            )
-            self.assertEqual(run_is_approved(SimpleNamespace(scheduled_job=scheduled)), approved)
+            with self.subTest(line=line):
+                with self.assertRaisesRegex(PlanError, "Line 2 of the config plan is not a change"):
+                    parse_plan(f"# header\n{line}")
+
+
+class PushTest(TestCase):
+    """Changes are validated against the device's schema, then pushed as one transaction."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.platform, cls.devices, cls.rules = fixtures.create_lab()
+
+    def setUp(self):
+        super().setUp()
+        compiled.clear()
+        self.addCleanup(compiled.clear)
+        self.adapter = fixtures.LabAdapter("gnmi", {})
+        self.calls = []
+
+    def factory(self, device, protocol, **kwargs):
+        """Record how the adapter was opened."""
+        self.calls.append((device, protocol, sorted(kwargs)))
+        return self.adapter
+
+    def test_valid_changes_are_pushed(self):
+        changes = [Change("replace", fixtures.NTP, INTENDED_NTP), Change("delete", fixtures.ACL)]
+        results = push(self.devices[0], changes, adapter_factory=self.factory)
+        self.assertEqual(self.adapter.pushed, [changes])
+        self.assertTrue(results[0].committed)
+        self.assertEqual(self.calls, [(self.devices[0], "gnmi", ["compiled"])])
+
+    def test_invalid_changes_are_refused_before_connecting(self):
+        cases = (
+            (Change("delete", fixtures.BANNER), "is not in the compiled schema"),
+            (Change("replace", fixtures.NTP, {"lab-sys:ntp": {"servers": []}}), fixtures.NTP),
+            (
+                Change("replace", fixtures.AAA, {"lab-sys:aaa": {"user": [{"name": "a", "password": "<masked>"}]}}),
+                "holds credentials",
+            ),
+        )
+        for change, message in cases:
+            with self.subTest(path=change.path):
+                with self.assertRaisesRegex(PlanError, message):
+                    push(self.devices[0], [change], adapter_factory=self.factory)
+        self.assertEqual(self.calls, [])

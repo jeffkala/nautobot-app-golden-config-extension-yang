@@ -6,8 +6,8 @@ the `git` service of `development/docker-compose.clab.yml`, on the compose netwo
 authentication: it holds lab data and nothing else.
 
 On start it creates the bare repositories `backup.git`, `intended.git` and `jinja.git` under `LAB_GIT_ROOT`, and
-commits the app's SR Linux snippet pack plus `lab/golden-config/jinja/` to `jinja.git` whenever they changed, so
-edited snippets reach Golden Config on the next `invoke lab-up`.
+commits the app's control pack (`catalog/pack/`: Golden Config properties, the intended template and its
+snippets) to `jinja.git` whenever it changed, so edited snippets reach Golden Config on the next `invoke lab-up`.
 
 Pushes must fit in one request body: git sends larger packs chunked, which the WSGI server does not read. Lab
 backups are far below git's 1 MiB `http.postBuffer`.
@@ -25,10 +25,7 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 ROOT = Path(os.environ.get("LAB_GIT_ROOT", "/srv/git"))
 PORT = int(os.environ.get("LAB_GIT_PORT", "8080"))
 REPO_ROOT = Path(__file__).resolve().parent.parent
-JINJA_SEEDS = (
-    REPO_ROOT / "nautobot_golden_config_extension_yang" / "catalog" / "snippets",
-    REPO_ROOT / "lab" / "golden-config" / "jinja",
-)
+JINJA_SEEDS = (REPO_ROOT / "nautobot_golden_config_extension_yang" / "catalog" / "pack",)
 REPOSITORIES = ("backup", "intended", "jinja")
 GIT = shutil.which("git") or "/usr/bin/git"
 AUTHOR = ("-c", "user.name=YANG Lab", "-c", "user.email=yang-lab@example.invalid")
@@ -66,7 +63,7 @@ def _sync_jinja(bare: Path) -> None:
             shutil.copytree(seed, work, dirs_exist_ok=True)
         _git("add", "-A", cwd=work)
         if _git("status", "--porcelain", cwd=work).strip():
-            _git(*AUTHOR, "commit", "-m", "Sync the snippet pack and lab templates", cwd=work)
+            _git(*AUTHOR, "commit", "-m", "Sync the control pack", cwd=work)
             _git("push", "origin", "main", cwd=work)
             print(f"Updated {bare}", flush=True)
 
@@ -109,7 +106,7 @@ class _QuietHandler(WSGIRequestHandler):
 
 
 def main() -> int:
-    """Create the repositories, sync the snippets, then serve until stopped."""
+    """Create the repositories, sync the control pack, then serve until stopped."""
     ROOT.mkdir(parents=True, exist_ok=True)
     for name in REPOSITORIES:
         bare = _create(name)

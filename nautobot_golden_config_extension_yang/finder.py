@@ -3,7 +3,7 @@
 Two sources, both usable without a device:
 
 - **Reviewed mappings** shipped with the catalog: the paths the lab showed a control's CLI changes.
-- **Schema search** over the indexes of the platform's SchemaSets: paths whose node names contain the words.
+- **Schema search** over the indexes of the platform's YANG schemas: paths whose node names contain the words.
 
 Results rank by relevance, then verified before unverified, then OpenConfig before native: the Q5 policy of
 preferring verified OpenConfig and falling back to native, applied only between equally relevant paths so a better
@@ -13,13 +13,12 @@ native match is never hidden.
 import re
 from dataclasses import dataclass
 
-from django.db.models import Q
 from nautobot.dcim.models import Platform
 from yang_adapters import paths
 
 from nautobot_golden_config_extension_yang.catalog import reviewed_mappings
-from nautobot_golden_config_extension_yang.choices import TrackedPathStatusChoices
-from nautobot_golden_config_extension_yang.models import SchemaSet, TrackedPath
+from nautobot_golden_config_extension_yang.choices import PathStatusChoices
+from nautobot_golden_config_extension_yang.models import YangSchema
 from nautobot_golden_config_extension_yang.schema_index import schema_index
 
 # CLI verbs and fillers that say nothing about the node.
@@ -39,15 +38,15 @@ class PathMatch:  # pylint: disable=too-many-instance-attributes
     family: str  # "openconfig" or "native"
     source: str  # "reviewed" or "schema"
     score: float
-    status: str  # A TrackedPathStatusChoices value, or "" when no SchemaSet tracks the path.
+    status: str  # A PathStatusChoices value, or "" when discovery has not read the path.
     kind: str = ""
     control: str = ""
     cli: str = ""
 
     @property
     def verified(self) -> bool:
-        """Whether a verification probe found data at the path."""
-        return self.status == TrackedPathStatusChoices.VERIFIED
+        """Whether discovery read data at the path."""
+        return self.status == PathStatusChoices.VERIFIED
 
 
 def words(text: str) -> set[str]:
@@ -60,19 +59,27 @@ def family(path: str) -> str:
     return "openconfig" if path.startswith("openconfig-") else "native"
 
 
-def platform_schema_sets(platform: Platform) -> list[SchemaSet]:
-    """The SchemaSets bound to the platform's software versions, newest discovery first."""
-    return list(SchemaSet.objects.filter(bindings__software_version__platform=platform).distinct().order_by("-created"))
+def platform_schemas(platform: Platform) -> list[YangSchema]:
+    """The YANG schemas of the platform's software versions, newest discovery first."""
+    return list(YangSchema.objects.filter(software_version__platform=platform).order_by("-discovered_at"))
 
 
-def _statuses(schema_sets: list[SchemaSet]) -> dict[str, str]:
-    """Each tracked path's best verification status across `schema_sets` (verified wins)."""
-    rank = {TrackedPathStatusChoices.VERIFIED: 0, TrackedPathStatusChoices.EMPTY: 1}
+def _keyless(path: str) -> str:
+    try:
+        return paths.keyless(path)
+    except paths.PathError:
+        return path
+
+
+def _statuses(schemas: list[YangSchema]) -> dict[str, str]:
+    """Each path's best discovery status across `schemas` (verified wins), keyed by its path without list keys."""
+    rank = {PathStatusChoices.VERIFIED: 0, PathStatusChoices.EMPTY: 1}
     statuses: dict[str, str] = {}
-    rows = TrackedPath.objects.filter(schema_set__in=schema_sets).values_list("canonical_path", "status")
-    for path, status in rows:
-        if path not in statuses or rank.get(status, 9) < rank.get(statuses[path], 9):
-            statuses[path] = status
+    for yang_schema in schemas:
+        for path, entry in yang_schema.path_status.items():
+            key, status = _keyless(path), entry.get("status", "")
+            if key not in statuses or rank.get(status, 9) < rank.get(statuses[key], 9):
+                statuses[key] = status
     return statuses
 
 
@@ -96,7 +103,7 @@ def _reviewed_matches(platform: Platform, wanted: set[str], statuses: dict[str, 
                     family=family(path),
                     source="reviewed",
                     score=round(score + REVIEWED_BONUS, 3),
-                    status=statuses.get(path.split("[", 1)[0], ""),
+                    status=statuses.get(_keyless(path), ""),
                     control=mapping.control,
                     cli=line,
                 )
@@ -105,11 +112,11 @@ def _reviewed_matches(platform: Platform, wanted: set[str], statuses: dict[str, 
     return matches
 
 
-def _schema_matches(schema_sets, wanted: set[str], statuses: dict[str, str], config_only: bool, known) -> dict:
+def _schema_matches(schemas, wanted: set[str], statuses: dict[str, str], config_only: bool, known) -> dict:
     """Schema paths whose node names cover enough of the search; `known` paths are skipped."""
     matches: dict[str, PathMatch] = {}
-    for schema_set in schema_sets:
-        for path, info in schema_index(schema_set).items():
+    for yang_schema in schemas:
+        for path, info in schema_index(yang_schema).items():
             if path in known or path in matches or (config_only and not info.config):
                 continue
             score = len(wanted & _segment_words(path)) / len(wanted)
@@ -135,35 +142,12 @@ def find_paths(platform: Platform, text: str, *, config_only: bool = True) -> li
     wanted = words(text)
     if not wanted:
         return []
-    schema_sets = platform_schema_sets(platform)
-    statuses = _statuses(schema_sets)
+    schemas = platform_schemas(platform)
+    statuses = _statuses(schemas)
     matches = _reviewed_matches(platform, wanted, statuses)
-    matches.update(_schema_matches(schema_sets, wanted, statuses, config_only, known=matches))
+    matches.update(_schema_matches(schemas, wanted, statuses, config_only, known=matches))
     ranked = sorted(
         matches.values(),
         key=lambda match: (-round(match.score, 1), not match.verified, match.family != "openconfig", match.path),
     )
     return ranked[:MAX_RESULTS]
-
-
-def unverified_reason(platform: Platform, canonical_path: str) -> str:
-    """Why a rule on `canonical_path` would target an unverified path on `platform` (MH-6), or `""` if verified."""
-    tracked = TrackedPath.objects.filter(
-        Q(canonical_path=canonical_path) | Q(canonical_path=_keyless(canonical_path)),
-        schema_set__in=platform_schema_sets(platform),
-    )
-    if not tracked.exists():
-        return "No verification probe has checked this path. Add it to a rule, re-run discovery, then verify."
-    if tracked.filter(status=TrackedPathStatusChoices.VERIFIED).exists():
-        return ""
-    if not tracked.exclude(status=TrackedPathStatusChoices.ADVERTISED).exists():
-        return "The path has not been probed yet. Run Verify YANG Tracked Paths."
-    statuses = ", ".join(sorted(set(tracked.values_list("status", flat=True))))
-    return f"Verification found no data at this path ({statuses})."
-
-
-def _keyless(path: str) -> str:
-    try:
-        return paths.keyless(path)
-    except paths.PathError:
-        return path

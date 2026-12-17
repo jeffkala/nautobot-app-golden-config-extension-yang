@@ -45,7 +45,7 @@ def _schema_path(path: CanonicalPath | str) -> str:
 def _is_keyless_list(compiled: CompiledSchema, path: CanonicalPath | str) -> bool:
     info = compiled.index().get(paths.keyless(path))
     if info is None:
-        raise RemediationError(f"`{paths.keyless(path)}` is not in the schema set.")
+        raise RemediationError(f"`{paths.keyless(path)}` is not in the compiled schema.")
     return info.kind == "list" and not paths.parse(path)[-1].keys
 
 

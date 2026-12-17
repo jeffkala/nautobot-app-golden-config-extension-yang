@@ -12,8 +12,9 @@ Device credentials are not stored here: the Secrets Group reads the environment 
 It also sets up Golden Config for the lab (MH-1): the backup, intended and Jinja repositories on the lab Git
 server (`development/lab_git_server.py`), a SoT aggregation query, a Golden Config setting scoped to the lab
 devices, the security baseline config context (`lab/golden-config/config_context.yml`), a config context that turns
-on gNMI and NETCONF verification (`lab/connection_options.yml`), and two CLI rules, so a
-device carries CLI and YANG rules together (MH-3). YANG rules come from the "Import YANG Control Pack" job.
+on gNMI and NETCONF verification (`lab/connection_options.yml`), a custom remediation setting for the platform,
+and an approval workflow on Golden Config's "Deploy Config Plans" job. The control pack repository provides the
+YANG compliance features and rules (Golden Config properties) and the intended template; the seed queues its sync.
 """
 
 from os import environ
@@ -49,6 +50,7 @@ from nautobot.extras.models import (  # noqa: E402
     DynamicGroup,
     GitRepository,
     GraphQLQuery,
+    Job,
     Role,
     ScheduledJob,
     Secret,
@@ -57,8 +59,13 @@ from nautobot.extras.models import (  # noqa: E402
     Status,
 )
 from nautobot.ipam.models import IPAddress, Namespace, Prefix  # noqa: E402
-from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice  # noqa: E402
-from nautobot_golden_config.models import ComplianceFeature, ComplianceRule, GoldenConfigSetting  # noqa: E402
+from nautobot_golden_config.choices import RemediationTypeChoice  # noqa: E402
+from nautobot_golden_config.models import (  # noqa: E402
+    ComplianceFeature,
+    ComplianceRule,
+    GoldenConfigSetting,
+    RemediationSetting,
+)
 
 LOCATION_TYPE = "Lab"
 LOCATION = "YANG Lab"
@@ -84,8 +91,15 @@ GIT_SERVER = "http://git:8080"
 REPOSITORIES = {
     "YANG Lab Backups": ("backup.git", "nautobot_golden_config.backupconfigs"),
     "YANG Lab Intended": ("intended.git", "nautobot_golden_config.intendedconfigs"),
-    "YANG Lab Templates": ("jinja.git", "nautobot_golden_config.jinjatemplate"),
+    # The app's control pack: compliance features and rules, and the intended template with its snippets.
+    "YANG Lab Control Pack": (
+        "jinja.git",
+        "nautobot_golden_config.jinjatemplate",
+        "nautobot_golden_config.pluginproperties",
+    ),
 }
+PACK_REPOSITORY = "YANG Lab Control Pack"
+
 SOT_QUERY_NAME = "YANG Lab SoT"
 SOT_QUERY = """query ($device_id: ID!) {
   device(id: $device_id) {
@@ -101,8 +115,28 @@ CONFIG_CONTEXT = "YANG Lab Security Baseline"
 CONFIG_CONTEXT_FILE = Path(__file__).resolve().parent.parent / "lab" / "golden-config" / "config_context.yml"
 VERIFICATION_CONTEXT = "YANG Lab Device Verification"
 VERIFICATION_CONTEXT_FILE = Path(__file__).resolve().parent.parent / "lab" / "connection_options.yml"
-# CLI rules in SR Linux `info flat` form; lab/golden-config/jinja/nokia_srl.j2 renders their intended lines.
-CLI_RULES = {"system-name": "set / system name", "system-information": "set / system information"}
+PACK_FEATURES_FILE = (
+    Path(__file__).resolve().parent.parent
+    / "nautobot_golden_config_extension_yang"
+    / "catalog"
+    / "pack"
+    / "golden_config"
+    / "compliance_features"
+    / "yang_controls.yml"
+)
+# The jobs of the lab flow (discover, back up, render, check, plan, deploy); Nautobot installs jobs disabled.
+LAB_JOBS = {
+    "nautobot_golden_config_extension_yang.jobs": ["DiscoverSchemas"],
+    "nautobot_golden_config.jobs": [
+        "BackupJob",
+        "IntendedJob",
+        "ComplianceJob",
+        "AllGoldenConfig",
+        "AllDevicesGoldenConfig",
+        "GenerateConfigPlans",
+        "DeployConfigPlans",
+    ],
+}
 APPROVAL_WORKFLOW = "YANG Remediation"
 APPROVERS = "YANG Lab Approvers"
 
@@ -181,16 +215,16 @@ def _create():
 
 
 def _create_golden_config(location, platform):
-    """Repositories, SoT query, Golden Config setting, intended data and CLI rules for the lab devices."""
+    """Repositories, SoT query, Golden Config setting, intended data and remediation for the lab devices."""
     repositories = {
         name: _ensure(
             GitRepository,
             {"name": name},
             remote_url=f"{GIT_SERVER}/{path}",
             branch="main",
-            provided_contents=[content],
+            provided_contents=list(contents),
         )
-        for name, (path, content) in REPOSITORIES.items()
+        for name, (path, *contents) in REPOSITORIES.items()
     }
     query = _ensure(GraphQLQuery, {"name": SOT_QUERY_NAME}, query=SOT_QUERY)
     group = _ensure(
@@ -223,20 +257,22 @@ def _create_golden_config(location, platform):
         ConfigContext, {"name": VERIFICATION_CONTEXT}, data=yaml.safe_load(VERIFICATION_CONTEXT_FILE.read_text())
     )
     verification.locations.add(location)
-    for name, match in CLI_RULES.items():
-        feature = _ensure(ComplianceFeature, {"slug": name}, name=name)
-        _ensure(
-            ComplianceRule,
-            {"feature": feature, "platform": platform},
-            config_type=ComplianceRuleConfigTypeChoice.TYPE_CLI,
-            match_config=match,
-            config_ordered=False,
-        )
+    _ensure(RemediationSetting, {"platform": platform}, remediation_type=RemediationTypeChoice.TYPE_CUSTOM)
+    _enable_jobs()
     _create_approval_workflow()
 
 
+def _enable_jobs():
+    """Enable the jobs of the lab flow."""
+    for module, classes in LAB_JOBS.items():
+        for job in Job.objects.filter(module_name=module, job_class_name__in=classes, enabled=False):
+            job.enabled = True
+            job.validated_save()
+            print(f"Enabled job: {job}")
+
+
 def _create_approval_workflow():
-    """Hold "Remediate YANG Drift" pushes for one approval from the lab approvers (every superuser)."""
+    """Hold "Deploy Config Plans" runs for one approval from the lab approvers (every superuser)."""
     # Django's auth Group is not a Nautobot model, so it has no `validated_save`.
     approvers, _ = Group.objects.get_or_create(name=APPROVERS)
     approvers.user_set.add(*get_user_model().objects.filter(is_superuser=True))
@@ -247,7 +283,7 @@ def _create_approval_workflow():
         ApprovalWorkflowDefinition,
         {"name": APPROVAL_WORKFLOW},
         model_content_type=scheduled_job_type,
-        model_constraints={"job_model__job_class_name": "RemediateYangDrift"},
+        model_constraints={"job_model__job_class_name": "DeployConfigPlans"},
         weight=(highest["weight__max"] or 0) + 10,
     )
     _ensure(
@@ -261,14 +297,18 @@ def _create_approval_workflow():
 
 def _delete():
     namespace = Namespace.objects.filter(name="Global").first()
-    ComplianceRule.objects.filter(platform__name=PLATFORM).delete()
-    ComplianceFeature.objects.filter(slug__in=CLI_RULES, feature__isnull=True).delete()
+    # Deleting the pack repository makes Golden Config load its properties once more, so it goes before them;
+    # the Golden Config setting protects the repositories, so it goes before those.
     GoldenConfigSetting.objects.filter(name=GC_SETTING).delete()
+    GitRepository.objects.filter(name__in=REPOSITORIES).delete()
+    ComplianceRule.objects.filter(platform__name=PLATFORM).delete()
+    RemediationSetting.objects.filter(platform__name=PLATFORM).delete()
+    # Features the pack created; a feature another platform's rule still uses stays.
+    ComplianceFeature.objects.filter(feature__isnull=True, slug__in=_pack_feature_slugs()).delete()
     ApprovalWorkflowDefinition.objects.filter(name=APPROVAL_WORKFLOW).delete()
     Group.objects.filter(name=APPROVERS).delete()
     DynamicGroup.objects.filter(name=DYNAMIC_GROUP).delete()
     GraphQLQuery.objects.filter(name=SOT_QUERY_NAME).delete()
-    GitRepository.objects.filter(name__in=REPOSITORIES).delete()
     ConfigContext.objects.filter(name__in=[CONFIG_CONTEXT, VERIFICATION_CONTEXT]).delete()
     Device.objects.filter(name__in=NODES, location__name=LOCATION).delete()
     IPAddress.objects.filter(
@@ -286,6 +326,21 @@ def _delete():
     print("Removed YANG lab objects.")
 
 
+def _pack_feature_slugs() -> list[str]:
+    features = PACK_FEATURES_FILE.read_text(encoding="utf8")
+    return [feature["slug"] for feature in yaml.safe_load(features)]
+
+
+def _sync_pack():
+    """Queue a sync of the pack repository, which loads its compliance features and rules into Golden Config."""
+    user = get_user_model().objects.filter(is_superuser=True).order_by("date_joined").first()
+    if user is None:
+        print(f"No superuser to sync {PACK_REPOSITORY} as; sync it from the UI.")
+        return
+    GitRepository.objects.get(name=PACK_REPOSITORY).sync(user=user)
+    print(f"Queued a sync of {PACK_REPOSITORY}.")
+
+
 def _main():
     action = environ.get("LAB_SEED_ACTION", "create")
     with transaction.atomic():
@@ -295,6 +350,8 @@ def _main():
             _delete()
         else:
             raise RuntimeError(f"Unknown LAB_SEED_ACTION: {action}")
+    if action == "create":
+        _sync_pack()
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ class GoldenConfigExtensionYangConfig(NautobotAppConfig):
     required_settings = []
     default_settings = {}
     docs_view_name = "plugins:nautobot_golden_config_extension_yang:docs"
-    searchable_models = ["yangmodule", "yangruleextension"]
+    searchable_models = ["yangmodule", "yangschema"]
 
 
 config = GoldenConfigExtensionYangConfig  # pylint:disable=invalid-name

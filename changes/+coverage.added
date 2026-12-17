@@ -1,1 +1,0 @@
-Added the Control Coverage report, which shows per platform which catalog controls are enforced through OpenConfig, native paths or CLI, and which do not apply.

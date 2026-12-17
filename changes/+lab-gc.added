@@ -1,1 +1,1 @@
-Added a Golden Config setup to the SR Linux lab: Git repositories on a lab Git server, a SoT query, a security baseline config context and CLI rules.
+Added a Golden Config setup to the SR Linux lab: Git repositories on a lab Git server, the control pack, a security baseline config context, a custom remediation setting and an approval workflow for deploying config plans.

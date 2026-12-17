@@ -1,6 +1,13 @@
-"""Structured backups for Golden Config `yang` rules: the `get_yang_config` dispatcher method (ADR-0030)."""
+"""YANG backups: one JSON document per device, keyed by rule path, for Golden Config's backup job (ADR-0043).
 
-from collections import defaultdict
+Golden Config's JSON rules select top-level keys of the backup by `match_config`, so each key is a canonical
+path and its value is the normalized RESTCONF-shaped document for that path (`{}` when the device has nothing
+there). Secrets are masked before the document leaves this module, so they never reach the backup repository.
+
+A path the device's software version does not have is left out, so the rest of the device is still checked; the
+rule's compliance result says why (`get_custom_compliance`). A path the device fails to return fails the backup.
+"""
+
 from collections.abc import Callable
 
 from nautobot.dcim.models import Device
@@ -8,104 +15,52 @@ from yang_adapters import normalize, paths
 
 from nautobot_golden_config_extension_yang.compiled import using_schema
 from nautobot_golden_config_extension_yang.discovery import open_adapter
-from nautobot_golden_config_extension_yang.rules import (
-    YangRule,
-    bound_schema_set,
-    default_protocol,
-    platform_rules,
-)
+from nautobot_golden_config_extension_yang.models import YangSchema
+from nautobot_golden_config_extension_yang.rules import YangSetupError, device_protocol, device_schema, platform_paths
 
 
-def collect_yang_config(
-    device: Device, rule_paths: list[str], adapter_factory: Callable = open_adapter
-) -> dict[str, dict]:
-    """Read each rule path from `device` and return `{"config": {path: document}, "failed": {path: reason}}`.
+def not_supported(device: Device, yang_schema: YangSchema, path: str) -> str:
+    """The message for a rule path the device's software version does not have."""
+    return (
+        f"`{path}` is not in the YANG schema of {yang_schema}, so {device} cannot be checked for it. If the rule "
+        "is new, run Discover YANG Schemas to bring its module into scope. If the path is still missing, this "
+        "release does not support it: change the rule's path for this release, or scope the rule to other "
+        "platforms."
+    )
 
-    Paths are grouped by protocol and gNMI origin; each group is one `get_config` against the SchemaSet bound
-    to the device's software version for that protocol. Documents are normalized with the rule's options,
-    secrets masked, so password hashes never reach the backup repository.
+
+def check_paths(compiled, device: Device, yang_schema: YangSchema, rule_paths: list[str]) -> list[str]:
+    """Readable errors for paths the schema does not have, or that name no single node."""
+    errors = []
+    for path in rule_paths:
+        try:
+            normalize.require_in_schema(compiled, path)
+        except paths.PathError:
+            errors.append(not_supported(device, yang_schema, path))
+    return errors
+
+
+def collect_documents(device: Device, adapter_factory: Callable = open_adapter) -> tuple[dict[str, dict], list[str]]:
+    """Read every YANG rule path of the device's platform; return the backup document and the paths left out.
 
     Raises:
-        Exception: The first group's error when no path could be read at all (for example no connection),
-            as Golden Config expects of a dispatcher.
+        YangSetupError: When the platform has no YANG rules, the device has no schema, or no rule path is in it.
+        Exception: Whatever the adapter raises when the device cannot be read; the backup fails with it.
     """
-    rules = platform_rules(device.platform)
-    groups: dict[tuple, list[str]] = defaultdict(list)
-    for path in rule_paths:
-        rule = rules.get(path)
-        if rule is None:
-            rule = YangRule(
-                path=path, canonical_path=None, protocol=default_protocol(device.platform), gnmi_origin=None
-            )
-            rules[path] = rule
-        groups[rule.protocol, rule.gnmi_origin].append(path)
-
-    config: dict[str, dict] = {}
-    failed: dict[str, str] = {}
-    errors = []
-    for (protocol, origin), group in groups.items():
-        try:
-            _collect(device, protocol, origin, [rules[path] for path in group], config, failed, adapter_factory)
-        # A failed group (connection, RPC, missing schema) is recorded against its paths so the others still
-        # get backed up; if nothing could be read, it is raised below.
-        except Exception as error:  # pylint: disable=broad-exception-caught
-            errors.append(error)
-            for path in group:
-                failed[path] = f"{protocol}: {error}"
-    if errors and not config and len(failed) == len(rule_paths):
-        raise errors[0]
-    return {"config": config, "failed": failed}
-
-
-def _canonical_paths(compiled, rules: list[YangRule], failed: dict) -> dict[str, str]:
-    """Map each rule's path to its canonical path; paths the schema does not have go to `failed`."""
-    canonical = {}
-    for rule in rules:
-        try:
-            path = rule.canonical_path or normalize.restconf_to_canonical(compiled, rule.path)
-            normalize.require_in_schema(compiled, path)
-            canonical[rule.path] = path
-        except paths.PathError as error:
-            failed[rule.path] = str(error)
-    return canonical
-
-
-def _collect(  # pylint: disable=too-many-arguments
-    device: Device,
-    protocol: str,
-    origin: str | None,
-    rules: list[YangRule],
-    config: dict,
-    failed: dict,
-    adapter_factory: Callable,
-) -> None:
-    schema_set = bound_schema_set(device, protocol)
-    with using_schema(schema_set) as compiled:
-        canonical = _canonical_paths(compiled, rules, failed)
-    if not canonical:
-        return
-    requested = sorted(set(canonical.values()))
-    # The device read runs outside the schema lock, so devices that share a schema set back up in parallel.
-    with adapter_factory(device, protocol, origin) as adapter:
-        response = adapter.get_config(requested)
-    with using_schema(schema_set) as compiled:
-        tree = normalize.response_tree(compiled, response, requested)
-        _extract_documents(
-            compiled, tree, [rule for rule in rules if rule.path in canonical], canonical, config, failed
-        )
-
-
-def _extract_documents(  # pylint: disable=too-many-arguments
-    compiled, tree, rules: list[YangRule], canonical: dict[str, str], config: dict, failed: dict
-) -> None:
-    """Normalize the reply once per `strip_defaults` setting and cut out each rule's document."""
-    normalized = {}
-    for rule in rules:
-        if rule.strip_defaults not in normalized:
-            normalized[rule.strip_defaults] = normalize.normalize_tree(
-                compiled, tree, strip_defaults=rule.strip_defaults
-            )
-        try:
-            config[rule.path] = rule.apply(normalize.extract(normalized[rule.strip_defaults], canonical[rule.path]))
-        except paths.PathError as error:
-            failed[rule.path] = str(error)
+    all_paths = platform_paths(device.platform)
+    if not all_paths:
+        raise YangSetupError(f"{device.platform} has no JSON compliance rules, so there is nothing to back up.")
+    yang_schema = device_schema(device)
+    protocol = device_protocol(device, yang_schema)
+    with using_schema(yang_schema) as compiled:
+        unsupported = [path for path in all_paths if check_paths(compiled, device, yang_schema, [path])]
+    rule_paths = [path for path in all_paths if path not in unsupported]
+    if not rule_paths:
+        raise YangSetupError(f"None of the rule paths of {device.platform} is in the YANG schema of {yang_schema}.")
+    # The device read runs outside the schema lock, so devices that share a schema back up in parallel.
+    with adapter_factory(device, protocol) as adapter:
+        response = adapter.get_config(rule_paths)
+    with using_schema(yang_schema) as compiled:
+        tree = normalize.normalize_tree(compiled, normalize.response_tree(compiled, response, rule_paths))
+        documents = {path: normalize.mask_secrets(normalize.extract(tree, path)) for path in rule_paths}
+    return documents, unsupported

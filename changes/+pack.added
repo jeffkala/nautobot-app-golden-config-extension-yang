@@ -1,0 +1,1 @@
+Added the SR Linux control pack: Golden Config properties with a feature and JSON rule per control, and the intended template with a snippet per control, ready to sync from Git.

@@ -1,0 +1,1 @@
+Added validation of compliance rule paths on YANG platforms against the discovered schemas, with the closest paths suggested when a path is not found.

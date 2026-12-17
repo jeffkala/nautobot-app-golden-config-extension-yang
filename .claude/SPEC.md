@@ -242,7 +242,7 @@ ADR-0008 items, starting with path matching for JSON rules, per-rule config type
 ### Phase 1.5 — Benchmark packs and control mapping
 Goal: turn benchmark recommendations into ComplianceFeatures and per-platform YANG paths, shipped as a GC properties pack.
 
-1. **Import** a benchmark source: DISA STIG XCCDF (parse directly) or a user-supplied CIS export/PDF extraction (user's license). Each rule becomes: id, title, severity, CLI audit check, CLI remediation.
+1. **Import** a benchmark source (catalog-author tooling, not an app job; ADR-0047): DISA STIG XCCDF (parse directly) or a user-supplied CIS export/PDF extraction (user's license). Each rule becomes: id, title, severity, CLI audit check, CLI remediation.
 2. **Classify** each rule: `config` (automatable), `state` (operational, deferred), `manual` (policy, not automatable).
 3. **Map CLI to path on a lab device** (`yang-adapters` mapping tool): snapshot get-config over NETCONF/gNMI, apply the remediation CLI, snapshot again, diff. Changed nodes = native path. Also record whether an OpenConfig path changed.
 4. **Review:** a person confirms each mapping (LLM-proposed mappings allowed as suggestions; the lab diff is the proof).
@@ -274,12 +274,12 @@ Rework of Phases 1–4 after the first UAT review. The app is unreleased, so ini
 
 - **Done when:**
   - The app's models are `YangSchema` and `YangModule`; SchemaSet, SchemaBinding, SchemaMember, ModuleAdoption, TrackedPath, YangPlatformSetting, YangRuleExtension and DriftAcceptance are gone.
-  - The app's only job is "Discover YANG Schemas" (pending the STIG import decision, ADR-0047); verification, validation, pack import and remediation run as described in sections 6.1, 6.7, 6.4 and 6.8.
+  - The app's only job is "Discover YANG Schemas"; verification, validation, pack import and remediation run as described in sections 6.1, 6.7, 6.4 and 6.8.
   - YANG rules are JSON rules with released GC; nothing depends on GC #1185.
   - The drift report, coverage report and Create YANG Rule pages are gone; the CLI-to-Path Finder links to GC's rule form.
   - App navigation is one "YANG" group under Golden Config; list views use Nautobot's standard filter drawer.
   - `invoke lab-up` gives a working demo with fewer UI steps than v0.8 needed (44), and the getting-started guide is rewritten for the new flow.
-  - The backup error for a path missing from a release says the release does not have it, instead of asking for another discovery.
+  - A path missing from a release no longer fails the device's backup: the backup leaves it out with a warning, and the rule's compliance result says the release does not have it, instead of asking for another discovery.
   - All must-haves in section 15 pass with the revised acceptance.
 
 ## 11. Testing strategy
@@ -296,7 +296,7 @@ Rework of Phases 1–4 after the first UAT review. The app is unreleased, so ini
 - **Q3:** Representative-device discovery vs per-device discovery cadence.
 - **Q4 (resolved, ADR-0044):** only in-scope module sources are stored, as DB text, deduplicated by hash.
 - **Q5 (resolved, ADR-0034):** the finder ranks by relevance, then verified, then OpenConfig.
-- **Q6:** Does the STIG XCCDF import stay a Nautobot job, or move to catalog-author tooling (a `yang-adapters` command or dev script)? See ADR-0036 and ADR-0047.
+- **Q6 (resolved, ADR-0047):** the STIG XCCDF import job is removed from the app; a benchmark import for catalog authors is a future item.
 
 ## 13. Pre-build decisions (settle before Claude Code starts Phase 0)
 

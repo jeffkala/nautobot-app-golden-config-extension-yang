@@ -223,10 +223,7 @@ def require_in_schema(compiled: CompiledSchema, path: CanonicalPath | str) -> No
         paths.PathError: When the schema has no such node.
     """
     if paths.keyless(path) not in compiled.index():
-        raise paths.PathError(
-            f"`{paths.keyless(path)}` is not in the schema set. If its module is advertised, run Discover YANG "
-            "Schemas again: rule paths bring their modules into scope."
-        )
+        raise paths.PathError(f"`{paths.keyless(path)}` is not in the compiled schema.")
 
 
 def response_tree(compiled: CompiledSchema, response: RawResponse, requested: Iterable[CanonicalPath | str]) -> dict:

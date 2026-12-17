@@ -1,1 +1,0 @@
-Added the "Validate YANG Intended Data" job, which validates the intended document of each Golden Config YANG rule against the device's release or, before an upgrade, a target release, with readable messages.

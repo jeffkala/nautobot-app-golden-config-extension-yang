@@ -113,15 +113,8 @@ nav:
       - Frequently Asked Questions: "user/faq.md"
       - External Interactions: "user/external_interactions.md"
       - Data Models:
+          - YANG Schema: "models/yangschema.md"
           - YANG Module: "models/yangmodule.md"
-          - Schema Set: "models/schemaset.md"
-          - Schema Member: "models/schemamember.md"
-          - Schema Binding: "models/schemabinding.md"
-          - Module Adoption: "models/moduleadoption.md"
-          - Tracked Path: "models/trackedpath.md"
-          - YANG Rule Extension: "models/yangruleextension.md"
-          - YANG Platform Setting: "models/yangplatformsetting.md"
-          - Drift Acceptance: "models/driftacceptance.md"
   - Administrator Guide:
       - Install and Configure: "admin/install.md"
       - Upgrade: "admin/upgrade.md"

@@ -4,7 +4,7 @@
 {% block content %}
     <div class="card mb-3">
         <div class="card-body">
-            <p class="text-muted">Enter an SR Linux CLI line or a few keywords. Reviewed mappings come from controls proven on the lab; schema search covers every path the platform's schema sets have. Native and OpenConfig paths are listed side by side.</p>
+            <p class="text-muted">Enter an SR Linux CLI line or a few keywords. Reviewed mappings come from controls proven on the lab; schema search covers every path of the platform's YANG schemas. Native and OpenConfig paths are listed side by side. <strong>Create rule</strong> opens Golden Config's rule form with the path filled in.</p>
             <form method="get">
                 {% render_field form.platform %}
                 {% render_field form.q %}
@@ -14,7 +14,7 @@
     </div>
     {% if searched %}
         {% if not has_schema %}
-            <div class="alert alert-warning">{{ platform }} has no schema set yet, so only reviewed mappings are searched. Run <strong>Discover YANG Schemas</strong> for one of its devices to search its schema.</div>
+            <div class="alert alert-warning">{{ platform }} has no YANG schema yet, so only reviewed mappings are searched. Run <strong>Discover YANG Schemas</strong> for one of its devices to search its schema.</div>
         {% endif %}
         <div class="row">
             <div class="col-lg-6">
