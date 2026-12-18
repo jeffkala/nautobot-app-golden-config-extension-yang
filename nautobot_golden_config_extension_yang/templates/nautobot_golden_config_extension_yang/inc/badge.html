@@ -1,0 +1,6 @@
+{% comment %}
+A status badge readable in light and dark themes: body-colored text on a tinted background (over 14:1), with an icon
+so the meaning never rests on color alone. Pass `color` (a Bootstrap theme color), `icon` (an MDI name), `label` and
+an optional `title`.
+{% endcomment %}
+<span class="badge bg-{{ color }}-subtle text-body border border-{{ color }}"{% if title %} title="{{ title }}"{% endif %}><span class="mdi mdi-{{ icon }}" aria-hidden="true"></span> {{ label }}</span>

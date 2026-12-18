@@ -39,10 +39,10 @@ To use a different protocol for some devices, set it in their config context:
 Each Software Version gets a **YANG** tab:
 
 - **YANG Schemas**: the schemas discovered for the version, with the protocol, the protocols that answered and the compile status. **Select** picks the schema the rest of the tab describes.
-- **Rule Paths**: the status of each rule path from discovery: verified, empty, error or not in schema.
+- **Rule Paths**: the status of each rule path, as the [YANG schema page](../models/yangschema.md#rule-path-status) explains.
 - **Config Paths**: every config path of the schema, 50 per page, with its kind, leaf type, module and description. The search box matches the path or the description; **Open in YANG Paths** opens the same paths in the **YANG Paths** list, which filters them by platform, software version, schema, module or kind.
 
-The **YANG Schemas** list under **Golden Config > YANG** has the same schemas for all platforms, with their modules, compile log and rule paths. Filter it by platform, software version, device type, **Has a device type** (only the per-device-type schemas, or only the general ones), protocol, compile status or the device discovery read.
+The **YANG Schemas** list under **Golden Config > YANG** has the same schemas for all platforms, with their rule paths, modules and compile log on separate tabs. Filter it by platform, software version, device type, **Has a device type** (only the per-device-type schemas, or only the general ones), protocol, compile status or the device discovery read.
 
 The tab and the list show only the schemas you have permission to view; without permission to view YANG schemas, the tab says so.
 
@@ -65,6 +65,8 @@ A YANG rule is a standard Golden Config compliance rule on a YANG platform: conf
 
 - **The control pack** (see below) creates a feature and a rule for every control the catalog maps.
 - **Add YANG Rule from CLI** (on **Golden Config > Compliance Rules**, or **Golden Config > YANG > CLI-to-Path Finder**): choose a platform and a compliance feature, then enter CLI lines, such as `set / system ssh-server mgmt timeout 600`, or keywords, one per line. Each line is matched against reviewed mappings and against the names and descriptions of the platform's config paths, so `idle timeout` finds a `timeout` leaf whose description says so. Paths in modules your rules already use rank first, then the most relevant, verified and OpenConfig ones. Each result shows its status on every discovered software version. Tick the paths, then **Continue** opens Golden Config's rule form with all of them in **Config to Match**. The button is disabled, with the reason, without permission to add compliance rules and view YANG schemas.
+
+    Each match carries badges. **Lab-verified mapping**: the app's catalog maps this CLI to this path, and the mapping was proven on the SR Linux lab. **Name or description match**: words of your CLI line match the path's node names or its YANG description, so check it before you use it. **Module in your rules**: your rules on this platform already check paths in the path's module, so the match ranks first. **Configured**, **Not configured**, **Read failed**, **Not in release** and **In release** come from the schema, as the [YANG schema page](../models/yangschema.md#rule-path-status) explains.
 
 When a rule on a YANG platform is saved, the app checks each path against the platform's schemas. A path that is not found is refused with the closest matching paths, and a list path that needs keys says so. Before the first discovery there is no schema, so nothing is checked.
 

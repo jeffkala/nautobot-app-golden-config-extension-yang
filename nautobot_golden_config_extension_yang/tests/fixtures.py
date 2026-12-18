@@ -217,6 +217,7 @@ def create_paths(yang_schema, *rows):
     for kind, path, leaf_type, description in rows:
         models.YangPath.objects.create(
             yang_schema=yang_schema,
+            parent=models.YangPath.objects.filter(yang_schema=yang_schema, path=path.rpartition("/")[0]).first(),
             path=path,
             kind=kind,
             type=leaf_type,

@@ -111,6 +111,7 @@ YangModule   (every served module's source, deduplicated; app-managed storage, A
 
 YangPath     (light BaseModel, no change log; replaced by each discovery; ADR-0048)
   yang_schema -> YangSchema (cascade), path (keyless canonical path, max 512)
+  parent -> YangPath (cascade, null for top-level nodes); a TreeModel
   unique together: (yang_schema, path)
   kind, type, module (defining module), description
   config paths only; about 4,500 rows per SR Linux release

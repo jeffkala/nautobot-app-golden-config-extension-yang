@@ -764,6 +764,7 @@ A Redis cache for sources that no rule uses was considered and rejected. The pat
 - The database holds every source and about 4,500 path rows per release. Descriptions are most of each row's size. The cleanup job (ADR-0047) removes sources no schema uses and, on request, schemas for versions no device runs.
 - A source changed by the vendor without a revision bump is caught only by a Force run.
 - Measured on SR Linux 26.7.2: 4,534 config path rows, the longest path 262 characters, and descriptions about 45% of the row data (1.25 MB of JSON with them, 0.69 MB without). Descriptions are kept.
+- Amendment (UAT): `YangPath` is a Nautobot `TreeModel`. Each row's `parent` is the row one path segment shorter in the same schema, set by discovery as it stores the rows. The YANG Paths list opens at the top-level nodes (`max_depth=1`) and expands branches over HTMX like the location tree. The `subtree` filter opens one branch, and any other filter or sort lists full paths. Top-level nodes are module containers, about 31 per SR Linux release.
 
 ---
 

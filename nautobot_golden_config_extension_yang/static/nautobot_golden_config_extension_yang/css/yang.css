@@ -1,0 +1,6 @@
+/* Long text, such as a YANG module source, scrolls inside a panel of fixed height. */
+.gcyang-scrolling-code {
+    height: 32rem;
+    overflow: auto;
+    margin-bottom: 0;
+}

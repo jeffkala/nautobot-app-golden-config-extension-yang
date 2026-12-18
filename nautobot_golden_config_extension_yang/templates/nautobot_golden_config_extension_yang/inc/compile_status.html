@@ -1,0 +1,4 @@
+{% if status == "ok" %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="success" icon="check-circle" label=label %}
+{% elif status == "missing_imports" %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="warning" icon="alert" label=label title="Some modules import modules the device did not serve; see the Compile Log tab." %}
+{% elif status == "error" %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="danger" icon="alert-circle" label=label title="libyang could not compile the schema; see the Compile Log tab." %}
+{% else %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="secondary" icon="clock-outline" label=label %}{% endif %}

@@ -40,7 +40,7 @@ class YangTabTest(TestCase):
         self.assertHttpStatus(response, 200)
         content = response.content.decode()
         self.assertIn(f"<code>{fixtures.BANNER}</code>", content)
-        self.assertIn("Not in schema", content)
+        self.assertIn("Not in release", content)
         self.assertIn(f"<code>{fixtures.HOSTNAME}</code>", content)
         self.assertIn("name (string)", content)
         self.assertIn(f"yang_schema={self.old_schema.pk}", content)
@@ -71,7 +71,9 @@ class YangTabTest(TestCase):
 
     def test_rule_path_status_is_a_badge(self):
         self.assertBodyContains(
-            self.tab(), '<span class="badge bg-danger" title="The software version does not have this path">'
+            self.tab(),
+            '<span class="badge bg-danger-subtle text-body border border-danger" '
+            'title="This software version\'s YANG schema has no such config path.">',
         )
 
     def test_tab_says_when_the_user_may_not_view_schemas(self):
@@ -85,7 +87,7 @@ class YangTabTest(TestCase):
         url = reverse(f"{APP}:yangschema_upgrade_impact", kwargs={"pk": self.old_schema.pk})
         response = self.client.get(url, {"tab": "upgrade_impact", "target": self.new_schema.pk})
         self.assertHttpStatus(response, 200)
-        self.assertBodyContains(response, '<span class="badge bg-info">Added</span>')
+        self.assertBodyContains(response, "Only the target version has this path.")
         self.assertBodyContains(response, self.rules["system"].get_absolute_url())
         self.assertBodyContains(response, "No intended data")
 

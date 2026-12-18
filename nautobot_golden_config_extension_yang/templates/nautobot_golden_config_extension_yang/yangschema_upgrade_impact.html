@@ -38,11 +38,11 @@
                             <td><code>{{ entry.path }}</code></td>
                             <td>{% for rule in entry.rules %}<div>{{ rule|hyperlinked_object }}</div>{% endfor %}</td>
                             <td>
-                                {% if entry.status == "unchanged" %}<span class="badge bg-success">Unchanged</span>
-                                {% elif entry.status == "removed" %}<span class="badge bg-danger">Removed</span>
-                                {% elif entry.status == "added" %}<span class="badge bg-info">Added</span>
-                                {% elif entry.status == "unsupported" %}<span class="badge bg-secondary" title="Neither version has this config path">Not supported</span>
-                                {% else %}<span class="badge bg-warning text-dark">Changed</span>{% endif %}
+                                {% if entry.status == "unchanged" %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="success" icon="check-circle" label="Unchanged" %}
+                                {% elif entry.status == "removed" %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="danger" icon="minus-circle" label="Removed" title="The target version does not have this path." %}
+                                {% elif entry.status == "added" %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="info" icon="plus-circle" label="Added" title="Only the target version has this path." %}
+                                {% elif entry.status == "unsupported" %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="secondary" icon="cancel" label="Not supported" title="Neither version has this config path." %}
+                                {% else %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="warning" icon="swap-horizontal" label="Changed" title="Paths below this one, or its type, differ between the versions." %}{% endif %}
                             </td>
                             <td>
                                 {% for change in entry.changes %}
@@ -126,9 +126,9 @@
                         <tr>
                             <td>{{ result.device|hyperlinked_object }}</td>
                             <td>
-                                {% if result.no_intended %}<span class="badge bg-secondary" title="Run Generate Intended Configurations first">No intended data</span>
-                                {% elif result.errors %}<span class="badge bg-danger">Fails</span>
-                                {% else %}<span class="badge bg-success">Valid</span>{% endif %}
+                                {% if result.no_intended %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="secondary" icon="file-question-outline" label="No intended data" title="Run Generate Intended Configurations first." %}
+                                {% elif result.errors %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="danger" icon="close-circle" label="Fails" %}
+                                {% else %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="success" icon="check-circle" label="Valid" %}{% endif %}
                             </td>
                             <td>
                                 {% for error in result.errors %}<div>{{ error }}</div>{% empty %}{{ None|placeholder }}{% endfor %}

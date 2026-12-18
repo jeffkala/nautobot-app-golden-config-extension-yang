@@ -16,12 +16,6 @@ class ProtocolChoices(ChoiceSet):
         (RESTCONF, "RESTCONF"),
     )
 
-    CSS_CLASSES = {
-        GNMI: "info",
-        NETCONF: "info",
-        RESTCONF: "info",
-    }
-
 
 class CompileStatusChoices(ChoiceSet):
     """Result of compiling a YANG schema's in-scope modules with libyang."""
@@ -38,13 +32,6 @@ class CompileStatusChoices(ChoiceSet):
         (ERROR, "Error"),
     )
 
-    CSS_CLASSES = {
-        PENDING: "secondary",
-        OK: "success",
-        MISSING_IMPORTS: "warning",
-        ERROR: "danger",
-    }
-
 
 class PathStatusChoices(ChoiceSet):
     """What discovery found when it read a rule path from the representative device."""
@@ -55,8 +42,8 @@ class PathStatusChoices(ChoiceSet):
     NOT_IN_SCHEMA = "not_in_schema"
 
     CHOICES = (
-        (VERIFIED, "Verified"),
-        (EMPTY, "Empty"),
-        (ERROR, "Error"),
-        (NOT_IN_SCHEMA, "Not in schema"),
+        (VERIFIED, "Configured"),
+        (EMPTY, "Not configured"),
+        (ERROR, "Read failed"),
+        (NOT_IN_SCHEMA, "Not in release"),
     )

@@ -14,6 +14,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
@@ -326,20 +327,25 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
                 too_long[0],
                 extra={"object": yang_schema},
             )
-        rows = [
-            YangPath(
+        # A parent's path is a prefix of its children's, so in path order every parent comes before its children;
+        # MySQL checks each row's parent as it is inserted.
+        rows: dict[str, YangPath] = {}
+        for info in sorted(config_nodes, key=lambda info: info.path):
+            if len(info.path) > PATH_MAX_LENGTH:
+                continue
+            rows[info.path] = YangPath(
                 yang_schema=yang_schema,
+                parent=rows.get(info.path.rpartition("/")[0]),
                 path=info.path,
                 kind=info.kind,
                 type=info.type or "",
                 module=info.module,
                 description=info.description,
             )
-            for info in config_nodes
-            if len(info.path) <= PATH_MAX_LENGTH
-        ]
         yang_schema.paths.all().delete()
-        YangPath.objects.bulk_create(rows, batch_size=1000)
+        YangPath.objects.bulk_create(rows.values(), batch_size=1000)
+        # Bulk creation skips the signal that clears the tree's cached depth.
+        cache.delete(YangPath.objects.max_depth_cache_key)
         return len(rows)
 
     @staticmethod

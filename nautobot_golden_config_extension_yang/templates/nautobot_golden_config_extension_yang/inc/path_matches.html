@@ -17,8 +17,8 @@
                     {% if match.cli %}<div class="text-muted small">{{ match.cli }}</div>{% elif match.description %}<div class="text-muted small">{{ match.description|truncatechars:160 }}</div>{% endif %}
                 </td>
                 <td>
-                    {% if match.source == "reviewed" %}<span class="badge bg-primary" title="Proven on the lab and reviewed">Reviewed mapping</span>{% else %}<span class="badge bg-secondary">Schema search</span>{% endif %}
-                    {% if match.used_module %}<span class="badge bg-info" title="A module this platform's rules already use">Rules' module</span>{% endif %}
+                    {% if match.source == "reviewed" %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="primary" icon="flask-outline" label="Lab-verified mapping" title="The app's catalog maps this CLI to this path; the mapping was proven on the SR Linux lab and reviewed." %}{% else %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="secondary" icon="text-search" label="Name or description match" title="Words of the CLI line match this path's node names or its YANG description." %}{% endif %}
+                    {% if match.used_module %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="info" icon="star-outline" label="Module in your rules" title="Your rules on this platform already check paths in this path's module, so it ranks first." %}{% endif %}
                 </td>
                 {% for yang_schema, status in statuses %}
                     <td>{% include "nautobot_golden_config_extension_yang/inc/path_status.html" with status=status %}</td>

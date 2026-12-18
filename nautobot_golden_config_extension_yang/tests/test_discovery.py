@@ -86,6 +86,12 @@ class SchemaDiscoveryTest(TestCase):
         # State nodes and nodes a deviation removes are not config paths.
         self.assertNotIn("lab-extra:extra/uptime", rows)
         self.assertNotIn("lab-sys:system/ntp/server/key-id", rows)
+        # Each node hangs under the node it is inside, named with its module only where the module changes.
+        self.assertIsNone(rows["lab-sys:system"].parent)
+        self.assertEqual(rows[fixtures.HOSTNAME].parent, rows["lab-sys:system"])
+        self.assertEqual(
+            (rows["lab-sys:system"].node_name, rows[fixtures.HOSTNAME].node_name), ("lab-sys:system", "hostname")
+        )
 
     def test_new_rule_path_is_read_without_fetching_again(self):
         sources = fixtures.lab_sources(**{"lab-extra": fixtures.EXTRA})

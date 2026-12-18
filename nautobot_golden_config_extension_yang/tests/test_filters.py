@@ -81,11 +81,30 @@ class YangPathFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disable
         ("yang_schema", "yang_schema__id"),
         ("software_version", "yang_schema__software_version__id"),
         ("platform", "yang_schema__software_version__platform__name"),
+        ("parent", "parent__id"),
     )
 
     @classmethod
     def setUpTestData(cls):
         fixtures.create_schemas()
+
+    def test_subtree_is_a_path_and_everything_below_it_in_its_schema(self):
+        root = models.YangPath.objects.get(
+            path="srl_nokia-system:system", yang_schema__software_version__version="26.7.2"
+        )
+        self.assertQuerySetEqual(
+            self.filterset({"subtree": [root.pk]}, self.queryset).qs,
+            models.YangPath.objects.filter(yang_schema=root.yang_schema),
+            ordered=False,
+        )
+
+    def test_max_depth_counts_levels_from_the_top(self):
+        self.assertQuerySetEqual(
+            self.filterset({"max_depth": 1}, self.queryset).qs,
+            models.YangPath.objects.filter(parent=None),
+            ordered=False,
+        )
+        self.assertEqual(self.filterset({"max_depth": 2}, self.queryset).qs.count(), self.queryset.count())
 
     def test_q_searches_paths_and_descriptions(self):
         for value, count in (("name1", 1), ("Name 2 of", 1), ("srl_nokia-system:system", 7), ("no-such", 0)):

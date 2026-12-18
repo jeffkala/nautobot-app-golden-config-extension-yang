@@ -27,6 +27,8 @@ menu_items = (
                     NavMenuItem(
                         link=f"plugins:{APP}:yangpath_list",
                         name="YANG Paths",
+                        # Open at the top-level paths; each expands to the tree below it.
+                        query_params={"max_depth": 1},
                         weight=250,
                         permissions=[f"{APP}.view_yangpath"],
                     ),

@@ -8,7 +8,7 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 from nautobot.apps.constants import CHARFIELD_MAX_LENGTH
-from nautobot.apps.models import BaseModel, PrimaryModel, extras_features
+from nautobot.apps.models import BaseModel, PrimaryModel, TreeModel, extras_features
 from yang_adapters.schema import PathInfo
 
 from nautobot_golden_config_extension_yang.choices import CompileStatusChoices, ProtocolChoices
@@ -65,9 +65,17 @@ class YangSchema(PrimaryModel):  # pylint: disable=too-many-ancestors
         help_text="Only for hardware whose modules or deviations differ from the rest of the version.",
     )
     protocol = models.CharField(
-        max_length=20, choices=ProtocolChoices, help_text="The protocol backups and remediation use."
+        max_length=20,
+        choices=ProtocolChoices,
+        verbose_name="Preferred protocol",
+        help_text="The protocol backups, compliance and remediation use for this software version.",
     )
-    protocols = models.JSONField(default=list, blank=True, help_text="Every protocol that answered at discovery.")
+    protocols = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name="Protocols that answered",
+        help_text="Every protocol the device answered on at discovery; the preferred protocol is chosen from these.",
+    )
     modules = models.JSONField(default=list, blank=True, help_text="The module inventory advertised over `protocol`.")
     fingerprint = models.CharField(max_length=64, help_text="Hash of the module inventory and the module sources.")
     compile_status = models.CharField(max_length=20, choices=CompileStatusChoices, default=CompileStatusChoices.PENDING)
@@ -100,14 +108,6 @@ class YangSchema(PrimaryModel):  # pylint: disable=too-many-ancestors
             duplicate = YangSchema.objects.filter(software_version=self.software_version_id, device_type__isnull=True)
             if duplicate.exclude(pk=self.pk).exists():
                 raise ValidationError({"software_version": "This software version already has a YANG schema."})
-
-    def get_protocol_class(self):
-        """Return the badge color of the protocol, for `ChoiceFieldColumn`."""
-        return ProtocolChoices.CSS_CLASSES.get(self.protocol)
-
-    def get_compile_status_class(self):
-        """Return the badge color of the compile status, for `ChoiceFieldColumn`."""
-        return CompileStatusChoices.CSS_CLASSES.get(self.compile_status)
 
     @property
     def module_keys(self) -> list[tuple[str, str, str]]:
@@ -146,14 +146,22 @@ PATH_MAX_LENGTH = 512
 
 
 @extras_features("graphql")
-class YangPath(BaseModel):
+class YangPath(TreeModel, BaseModel):
     """One config node of a schema's release, as discovery indexed it (ADR-0048).
 
-    Discovery replaces a schema's rows whenever its fingerprint changes, so nothing may link to a row; anything a
-    user records about a path lives on Golden Config's rules.
+    Discovery replaces a schema's rows whenever its fingerprint changes, so nothing outside the schema's own tree may
+    link to a row; anything a user records about a path lives on Golden Config's rules.
     """
 
     yang_schema = models.ForeignKey(to=YangSchema, on_delete=models.CASCADE, related_name="paths")
+    parent = models.ForeignKey(
+        to="self",
+        on_delete=models.CASCADE,
+        related_name="children",
+        blank=True,
+        null=True,
+        help_text="The node this one is inside; empty for top-level nodes.",
+    )
     path = models.CharField(max_length=PATH_MAX_LENGTH, db_index=True, help_text="Canonical path without list keys.")
     kind = models.CharField(max_length=20, help_text="YANG keyword: container, list, leaf or leaf-list.")
     type = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True, help_text="Leaf type.")
@@ -172,3 +180,13 @@ class YangPath(BaseModel):
     def __str__(self):
         """Return the path."""
         return self.path
+
+    @property
+    def display(self) -> str:
+        """The path, which already names every ancestor; `TreeModel`'s default builds that from a `name` field."""
+        return self.path
+
+    @property
+    def node_name(self) -> str:
+        """The node's own segment of the path, prefixed with its module where the module changes from the parent."""
+        return self.path.rsplit("/", 1)[-1]

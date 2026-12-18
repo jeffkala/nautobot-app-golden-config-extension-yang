@@ -1,7 +1,10 @@
 """Test the app's models."""
 
+import importlib
+
+from django.apps import apps as django_apps
 from django.core.exceptions import ValidationError
-from nautobot.apps.testing import ModelTestCases
+from nautobot.apps.testing import ModelTestCases, TestCase
 from nautobot.dcim.models import DeviceType, SoftwareVersion
 
 from nautobot_golden_config_extension_yang import choices, models
@@ -82,3 +85,21 @@ class TestYangPath(ModelTestCases.BaseModelTestCase):
         yang_schema.delete()
         self.assertFalse(models.YangPath.objects.filter(yang_schema=yang_schema.pk).exists())
         self.assertTrue(models.YangPath.objects.exists())
+
+
+class TestYangPathParentMigration(TestCase):
+    """The data migration links paths stored before paths had parents."""
+
+    def test_parents_are_set_from_the_paths(self):
+        fixtures.create_schemas()
+        models.YangPath.objects.update(parent=None)
+        migration = importlib.import_module(
+            "nautobot_golden_config_extension_yang.migrations.0004_yangpath_parent_data"
+        )
+        migration.set_parents(django_apps, None)
+        leaf = models.YangPath.objects.get(path="srl_nokia-system:system/name0")
+        self.assertEqual(leaf.parent.path, "srl_nokia-system:system")
+        self.assertEqual(leaf.parent.yang_schema, leaf.yang_schema)
+        self.assertFalse(models.YangPath.objects.filter(path="srl_nokia-system:system", parent__isnull=False).exists())
+        migration.clear_parents(django_apps, None)
+        self.assertFalse(models.YangPath.objects.filter(parent__isnull=False).exists())

@@ -1,6 +1,7 @@
 """Filtering for nautobot_golden_config_extension_yang."""
 
 import django_filters
+from django.db.models import Q
 from nautobot.apps.filters import (
     BaseFilterSet,
     NaturalKeyOrPKMultipleChoiceFilter,
@@ -65,9 +66,34 @@ class YangPathFilterSet(BaseFilterSet):
         to_field_name="name",
         label="Platform (name or ID)",
     )
+    parent = django_filters.ModelMultipleChoiceFilter(queryset=models.YangPath.objects.all(), label="Parent path (ID)")
+    subtree = django_filters.ModelMultipleChoiceFilter(
+        queryset=models.YangPath.objects.all(),
+        method="filter_subtree",
+        label="Paths and everything below them (ID)",
+    )
+    max_depth = django_filters.NumberFilter(
+        method="filter_max_depth",
+        label="Maximum depth (1 is top-level paths only)",
+    )
 
     class Meta:
         """Meta attributes for filter."""
 
         model = models.YangPath
         fields = "__all__"
+
+    def filter_subtree(self, queryset, name, value):  # pylint: disable=unused-argument
+        """Paths that are, or are below, one of the given paths, in the same schema."""
+        if not value:
+            return queryset
+        query = Q(pk__in=[])
+        for node in value:
+            query |= Q(yang_schema=node.yang_schema_id) & (Q(path=node.path) | Q(path__startswith=f"{node.path}/"))
+        return queryset.filter(query)
+
+    def filter_max_depth(self, queryset, name, value):  # pylint: disable=unused-argument
+        """Paths at most `value` levels deep, as Nautobot's location filter counts them."""
+        if value is None or value < 1:
+            return queryset
+        return queryset.exclude(**{f"{'parent__' * int(value)}isnull": False})

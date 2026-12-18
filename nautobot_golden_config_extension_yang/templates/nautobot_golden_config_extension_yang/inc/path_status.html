@@ -1,5 +1,5 @@
-{% if status == "verified" %}<span class="badge bg-success" title="Discovery read data at this path">Verified</span>
-{% elif status == "empty" %}<span class="badge bg-warning text-dark" title="The path is in the schema, but the device had no data there">Empty</span>
-{% elif status == "error" %}<span class="badge bg-danger" title="The device rejected the read">Error</span>
-{% elif status == "not_in_schema" %}<span class="badge bg-danger" title="The software version does not have this path">Not in schema</span>
-{% else %}<span class="badge bg-light text-dark" title="Discovery has not read this path; add it to a rule and run discovery">Not read</span>{% endif %}
+{% if status == "verified" %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="success" icon="check-circle" label="Configured" title="Discovery read this path on the device and it returned configuration." %}
+{% elif status == "empty" %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="warning" icon="circle-outline" label="Not configured" title="The release has this path, but nothing is configured there on the device discovery read." %}
+{% elif status == "error" %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="danger" icon="alert-circle" label="Read failed" title="The device rejected the read of this path; the detail gives its reason." %}
+{% elif status == "not_in_schema" %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="danger" icon="close-circle" label="Not in release" title="This software version's YANG schema has no such config path." %}
+{% else %}{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="secondary" icon="check" label="In release" title="This software version's YANG schema has the path. Discovery only reads the paths of compliance rules, so whether a device has it configured is not known yet." %}{% endif %}

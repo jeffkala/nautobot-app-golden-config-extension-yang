@@ -1,0 +1,3 @@
+Changed the YANG schema page to show rule paths, a paginated module list and the compile log on their own tabs.
+Changed status badges to readable, labelled colors that explain each rule path status and finder match.
+Changed the YANG module page to show the module source in a fixed-height scrolling panel.

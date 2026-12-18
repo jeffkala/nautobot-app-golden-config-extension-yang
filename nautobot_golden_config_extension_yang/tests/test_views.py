@@ -37,14 +37,50 @@ class YangSchemaViewTest(DiscoveredViewTestMixin, *DISCOVERED_VIEW_TESTS):  # py
 
     model = models.YangSchema
 
-    def test_detail_lists_modules_and_rule_paths(self):
+    def _tab_url(self, yang_schema, tab):
+        return reverse(f"plugins:nautobot_golden_config_extension_yang:yangschema_{tab}", kwargs={"pk": yang_schema.pk})
+
+    def test_rule_paths_modules_and_compile_log_are_tabs(self):
         self.add_permissions("nautobot_golden_config_extension_yang.view_yangschema")
         yang_schema = models.YangSchema.objects.get(software_version__version="26.7.2", device_type=None)
-        response = self.client.get(yang_schema.get_absolute_url())
+        yang_schema.compile_log = "compiled with libyang"
+        yang_schema.save()
+        detail = self.client.get(yang_schema.get_absolute_url())
+        self.assertHttpStatus(detail, 200)
+        for tab in ("rule_paths", "modules", "compile_log"):
+            self.assertBodyContains(detail, self._tab_url(yang_schema, tab))
+        self.assertNotIn("compiled with libyang", detail.content.decode())
+        for tab, text in (
+            ("rule_paths", "srl_nokia-system:system/name0"),
+            ("modules", "2025-10-31"),
+            ("compile_log", "compiled with libyang"),
+        ):
+            with self.subTest(tab=tab):
+                self.assertBodyContains(self.client.get(self._tab_url(yang_schema, tab), {"tab": tab}), text)
+
+    def test_rule_path_status_reads_as_what_the_device_has(self):
+        self.add_permissions("nautobot_golden_config_extension_yang.view_yangschema")
+        yang_schema = models.YangSchema.objects.get(software_version__version="26.7.2", device_type=None)
+        response = self.client.get(self._tab_url(yang_schema, "rule_paths"), {"tab": "rule_paths"})
+        self.assertBodyContains(response, "Configured")
+
+    def test_modules_are_paginated_and_link_stored_sources(self):
+        self.add_permissions(
+            "nautobot_golden_config_extension_yang.view_yangschema",
+            "nautobot_golden_config_extension_yang.view_yangmodule",
+        )
+        yang_schema = models.YangSchema.objects.get(software_version__version="26.7.2", device_type=None)
+        stored = yang_schema.modules[0]
+        extra = [{"name": f"vendor-{index:02}", "revision": "2024-01-01"} for index in range(29)]
+        yang_schema.modules = [stored, *extra]
+        yang_schema.save()
+        response = self.client.get(self._tab_url(yang_schema, "modules"), {"tab": "modules", "per_page": 10})
         self.assertHttpStatus(response, 200)
-        self.assertBodyContains(response, "srl_nokia-system:system/name0")
-        self.assertBodyContains(response, "Verified")
-        self.assertBodyContains(response, "2025-10-31")
+        table = response.context["module_table"]
+        self.assertEqual((len(table.page.object_list), table.paginator.num_pages), (10, 3))
+        module = models.YangModule.objects.get(sha256=stored["sha256"])
+        self.assertBodyContains(response, f'<a href="{module.get_absolute_url()}">{stored["name"]}</a>')
+        self.assertBodyContains(response, "Not served")
 
     def test_list_links_each_schema_and_shows_badges(self):
         self.add_permissions("nautobot_golden_config_extension_yang.view_yangschema")
@@ -55,14 +91,23 @@ class YangSchemaViewTest(DiscoveredViewTestMixin, *DISCOVERED_VIEW_TESTS):  # py
         )
         self.assertHttpStatus(response, 200)
         self.assertBodyContains(response, f'href="{yang_schema.get_absolute_url()}"')
-        self.assertBodyContains(response, '<span class="badge bg-success">OK</span>')
-        self.assertBodyContains(response, '<span class="badge bg-info">gNMI</span>')
+        self.assertBodyContains(response, 'class="badge bg-success-subtle text-body border border-success"')
+        self.assertBodyContains(response, "gNMI")
         # The platforms' schemas have two or three config paths; the device type schema has none.
         self.assertEqual({row.path_count for row in response.context["table"].data}, {0, 2, 3})
 
 
 class YangModuleListTest(TestCase):
-    """The module list leaves out the large source field."""
+    """The module list leaves out the large source field; the detail page shows it in a scrolling panel."""
+
+    def test_detail_shows_the_source_in_a_scrolling_panel(self):
+        fixtures.create_modules()
+        self.add_permissions("nautobot_golden_config_extension_yang.view_yangmodule")
+        module = models.YangModule.objects.first()
+        response = self.client.get(module.get_absolute_url())
+        self.assertHttpStatus(response, 200)
+        self.assertBodyContains(response, '<pre class="gcyang-scrolling-code">')
+        self.assertBodyContains(response, "nautobot_golden_config_extension_yang/css/yang.css")
 
     def test_list_defers_the_source(self):
         fixtures.create_modules()
@@ -83,7 +128,58 @@ class YangPathViewTest(  # pylint: disable=too-many-ancestors
     """YangPath list and detail views."""
 
     model = models.YangPath
+    filter_on_field = "path"
+    sort_on_field = "kind"
+
+    def test_table_with_indentation_is_removed_on_filter_or_sort(self):
+        """As Nautobot's own test for the location tree, whose rows indent the same way."""
+        self.user.is_superuser = True
+        self.user.save()
+        with self.subTest("Assert indentation is present"):
+            response = self.client.get(self._get_url("list"), headers={"HX-Request": "true"})
+            self.assertBodyContains(response, "nb-subtree")
+        with self.subTest("Assert indentation is removed on filters other than tree filters"):
+            paths = self._get_queryset().filter(parent__isnull=False).values_list("path", flat=True)[:5]
+            response = self.client.get(self._get_url("list"), {"path": list(paths)}, headers={"HX-Request": "true"})
+            self.assertNotIn("nb-subtree", response.content.decode(response.charset))
+        with self.subTest("Assert indentation is removed on sort"):
+            response = self.client.get(self._get_url("list"), {"sort": "kind"}, headers={"HX-Request": "true"})
+            self.assertNotIn("nb-subtree", response.content.decode(response.charset))
 
     @classmethod
     def setUpTestData(cls):
         fixtures.create_schemas()
+
+    def test_top_level_list_expands_to_children(self):
+        self.add_permissions("nautobot_golden_config_extension_yang.view_yangpath")
+        root = models.YangPath.objects.filter(parent=None).first()
+        response = self.client.get(
+            reverse("plugins:nautobot_golden_config_extension_yang:yangpath_list"),
+            {"max_depth": 1},
+            headers={"HX-Request": "true"},
+        )
+        self.assertHttpStatus(response, 200)
+        self.assertEqual({row.parent for row in response.context["table"].data}, {None})
+        children_url = reverse(
+            "plugins:nautobot_golden_config_extension_yang:yangpath_children", kwargs={"pk": root.pk}
+        )
+        self.assertBodyContains(response, f'hx-get="{children_url}"')
+
+        response = self.client.get(children_url)
+        self.assertHttpStatus(response, 200)
+        self.assertEqual(
+            {row.path for row in response.context["table"].data}, set(root.children.values_list("path", flat=True))
+        )
+        # A child shows its own segment, indented one level.
+        self.assertBodyContains(response, '<span class="nb-subtree"></span>')
+        self.assertBodyContains(response, f"<code>{root.children.first().node_name}</code>")
+
+    def test_other_filters_list_full_paths(self):
+        self.add_permissions("nautobot_golden_config_extension_yang.view_yangpath")
+        response = self.client.get(
+            reverse("plugins:nautobot_golden_config_extension_yang:yangpath_list"),
+            {"q": "name0"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertBodyContains(response, "<code>srl_nokia-system:system/name0</code>")
+        self.assertNotContains(response, "nb-subtree-expandable")
