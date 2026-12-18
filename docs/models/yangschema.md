@@ -17,7 +17,7 @@ Golden Config's jobs use the schema of the device's software version to read rul
 - `discovered_at` (date and time): When discovery last updated the schema.
 - `discovered_from` (Device): The device discovery read the modules from. Every device on the version is assumed to serve the same modules, so this tells you which one to look at when the schema looks wrong.
 
-The detail page shows these fields, with **Rule Paths**, **Modules**, **Compile Log** and **Upgrade Impact** on their own tabs. The **Modules** tab is paginated. A module's name links to its stored source. **Source** reads **Stored** when the device served the module, and **Not served** when the device advertised it but would not send it (SR Linux does this for its `srl_nokia-tools-*` modules). A module that isn't served is left out of the compiled schema. That only matters when another module imports it, and those modules appear under `missing_imports`.
+The detail page shows these fields at full width. After Nautobot's own tabs come **Rule Paths**, **Upgrade Impact**, **Modules** and **Compile Log**; **Rule Paths** and **Modules** show their counts. The **Modules** tab is paginated, its gear picks the columns, and its search box matches module names, revisions and deviations. A module's name links to its stored source. **Source** reads **Stored** when the device served the module, and **Not served** when the device advertised it but would not send it (SR Linux does this for its `srl_nokia-tools-*` modules). A module that isn't served is left out of the compiled schema. That only matters when another module imports it, and those modules appear under `missing_imports`.
 
 ## Rule Path Status
 

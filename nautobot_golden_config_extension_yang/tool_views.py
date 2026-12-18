@@ -1,5 +1,6 @@
 """The CLI-to-Path Finder: build a Golden Config YANG rule from CLI lines a user already knows (ADR-0049)."""
 
+import copy
 from urllib.parse import urlencode
 
 from django.contrib import messages
@@ -8,10 +9,9 @@ from django.urls import reverse
 from nautobot.apps.views import ContentTypePermissionRequiredMixin, GenericView
 from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
 
-from nautobot_golden_config_extension_yang import forms
-from nautobot_golden_config_extension_yang.choices import PathStatusChoices
-from nautobot_golden_config_extension_yang.finder import PathFinder, PathMatch
-from nautobot_golden_config_extension_yang.models import YangSchema, module_source_url
+from nautobot_golden_config_extension_yang import forms, tables
+from nautobot_golden_config_extension_yang.finder import PathFinder, PathMatch, keyless
+from nautobot_golden_config_extension_yang.models import YangPath
 
 APP = "nautobot_golden_config_extension_yang"
 ADD_RULE_PERMISSION = "nautobot_golden_config.add_compliancerule"
@@ -31,12 +31,25 @@ def rule_form_url(platform, feature, path_list: list[str]) -> str:
     return f"{reverse('plugins:nautobot_golden_config:compliancerule_add')}?{urlencode(query)}"
 
 
-def module_link(match: PathMatch, statuses: list[tuple[YangSchema, str]]) -> str | None:
-    """Return the URL of the match's module source in the newest schema that has the path, or `None`."""
-    yang_schema = next((schema for schema, status in statuses if status != PathStatusChoices.NOT_IN_SCHEMA), None)
-    if yang_schema is None or not match.module:
-        return None
-    return module_source_url(yang_schema.pk, match.module)
+def path_records(finder: PathFinder, matches: list[PathMatch], statuses: dict, selected: list[str]) -> list[YangPath]:
+    """Return a `PathMatchTable` row per match: the path of the newest schema that has it, or an unsaved one."""
+    order = {yang_schema.pk: index for index, yang_schema in enumerate(finder.schemas)}
+    stored: dict[str, YangPath] = {}
+    for yang_path in YangPath.objects.filter(
+        yang_schema__in=finder.schemas, path__in={keyless(match.path) for match in matches}
+    ).select_related("yang_schema"):
+        newest = stored.get(yang_path.path)
+        if newest is None or order[yang_path.yang_schema_id] < order[newest.yang_schema_id]:
+            stored[yang_path.path] = yang_path
+    records = []
+    for match in matches:
+        found = stored.get(keyless(match.path))
+        record = copy.copy(found) if found else YangPath(path=keyless(match.path), description=match.description)
+        record.match, record.ticked, record.stored = match, match.path in selected, found is not None
+        for index, (_, status) in enumerate(statuses[match.path]):
+            setattr(record, f"schema_{index}", status)
+        records.append(record)
+    return records
 
 
 class CliPathFinderView(ContentTypePermissionRequiredMixin, GenericView):
@@ -78,15 +91,9 @@ class CliPathFinderView(ContentTypePermissionRequiredMixin, GenericView):
                 "groups": [
                     {
                         "line": line,
-                        "rows": [
-                            (
-                                match,
-                                statuses[match.path],
-                                match.path in selected,
-                                module_link(match, statuses[match.path]),
-                            )
-                            for match in matches
-                        ],
+                        "table": tables.PathMatchTable(
+                            path_records(finder, matches, statuses, selected), schemas=finder.schemas
+                        ),
                     }
                     for line, matches in found
                 ],

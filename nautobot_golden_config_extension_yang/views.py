@@ -7,9 +7,11 @@ from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.html import format_html
 from django_tables2 import RequestConfig
+from nautobot.apps.templatetags import badge
 from nautobot.apps.ui import (
     DataTablePanel,
     DistinctViewTab,
@@ -18,6 +20,7 @@ from nautobot.apps.ui import (
     ObjectsTablePanel,
     ObjectTextPanel,
     SectionChoices,
+    Tab,
 )
 from nautobot.apps.views import (
     EnhancedPaginator,
@@ -27,7 +30,9 @@ from nautobot.apps.views import (
     ObjectDetailViewMixin,
     ObjectListViewMixin,
     ObjectNotesViewMixin,
+    ObjectOverviewViewMixin,
     ObjectView,
+    get_obj_from_context,
     get_paginate_count,
 )
 from nautobot.dcim.models import SoftwareVersion
@@ -42,6 +47,7 @@ from nautobot_golden_config_extension_yang.reports import upgrade_impact
 # The YANG tab lists a schema's config paths a page at a time.
 PATHS_PER_PAGE = 50
 PATH_COLUMNS = ["path", "status_label", "kind", "type", "detail"]
+MODULE_SEARCH_KEYS = ("name", "revision", "deviations")
 
 
 def path_rows(yang_schema: models.YangSchema) -> list[dict]:
@@ -79,6 +85,24 @@ def module_rows(yang_schema: models.YangSchema, user) -> list[dict]:
         }
         for entry in sorted(yang_schema.modules, key=lambda entry: entry["name"])
     ]
+
+
+class CountedTab(DistinctViewTab):
+    """A distinct view tab whose label shows a count, for counts that are not of a related manager."""
+
+    def __init__(self, *, count, **kwargs):
+        """Take `count`, a function of the detail view's object, besides the tab's own arguments."""
+        self.count = count
+        super().__init__(**kwargs)
+
+    def render_label(self, context):
+        """Show the count in a badge after the label, as core does for related objects."""
+        count = self.count(get_obj_from_context(context))
+        if not count:
+            return super().render_label(context)
+        return format_html(
+            "{} {}", self.label, render_to_string("utilities/templatetags/badge.html", badge(count, True))
+        )
 
 
 class ScrollingCodePanel(ObjectTextPanel):
@@ -157,7 +181,7 @@ class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
         panels=[
             ObjectFieldsPanel(
                 weight=100,
-                section=SectionChoices.LEFT_HALF,
+                section=SectionChoices.FULL_WIDTH,
                 fields=[
                     "software_version",
                     "device_type",
@@ -172,11 +196,12 @@ class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
             ),
         ],
         extra_tabs=[
-            DistinctViewTab(
-                weight=100,
+            CountedTab(
+                weight=Tab.WEIGHT_CHANGELOG_TAB + 100,
                 tab_id="rule_paths",
                 label="Rule Paths",
                 url_name="plugins:nautobot_golden_config_extension_yang:yangschema_rule_paths",
+                count=lambda yang_schema: len(yang_schema.path_status),
                 panels=[
                     DataTablePanel(
                         weight=100,
@@ -189,10 +214,17 @@ class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
                 ],
             ),
             DistinctViewTab(
-                weight=200,
+                weight=Tab.WEIGHT_CHANGELOG_TAB + 200,
+                tab_id="upgrade_impact",
+                label="Upgrade Impact",
+                url_name="plugins:nautobot_golden_config_extension_yang:yangschema_upgrade_impact",
+            ),
+            CountedTab(
+                weight=Tab.WEIGHT_CHANGELOG_TAB + 300,
                 tab_id="modules",
                 label="Modules",
                 url_name="plugins:nautobot_golden_config_extension_yang:yangschema_modules",
+                count=lambda yang_schema: len(yang_schema.modules),
                 panels=[
                     ObjectsTablePanel(
                         weight=100,
@@ -202,11 +234,14 @@ class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
                         include_paginator=True,
                         enable_related_link=False,
                         add_button_route=None,
+                        header_extra_content_template_path=(
+                            "nautobot_golden_config_extension_yang/inc/module_search.html"
+                        ),
                     ),
                 ],
             ),
             DistinctViewTab(
-                weight=300,
+                weight=Tab.WEIGHT_CHANGELOG_TAB + 400,
                 tab_id="compile_log",
                 label="Compile Log",
                 url_name="plugins:nautobot_golden_config_extension_yang:yangschema_compile_log",
@@ -220,12 +255,6 @@ class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
                     ),
                 ],
             ),
-            DistinctViewTab(
-                weight=1000,
-                tab_id="upgrade_impact",
-                label="Upgrade Impact",
-                url_name="plugins:nautobot_golden_config_extension_yang:yangschema_upgrade_impact",
-            ),
         ],
     )
 
@@ -235,9 +264,12 @@ class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
         if instance is not None and self.action == "rule_paths":
             context["path_rows"] = path_rows(instance)
         if instance is not None and self.action == "modules":
-            context["module_table"] = tables.YangSchemaModuleTable(
-                module_rows(instance, request.user), user=request.user
-            )
+            rows = module_rows(instance, request.user)
+            search = request.GET.get("q", "").strip().lower()
+            if search:
+                # Not features: SR Linux reports every feature under every module, so most modules would match.
+                rows = [row for row in rows if any(search in row[key].lower() for key in MODULE_SEARCH_KEYS)]
+            context["module_table"] = tables.YangSchemaModuleTable(rows, user=request.user, configurable=True)
         return context
 
     @action(detail=True, url_path="rule-paths", url_name="rule_paths", custom_view_base_action="view")
@@ -256,8 +288,13 @@ class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
         return Response({})
 
 
-class YangPathUIViewSet(ObjectListViewMixin, ObjectDetailViewMixin):  # pylint: disable=abstract-method
+class YangPathUIViewSet(  # pylint: disable=abstract-method
+    ObjectListViewMixin, ObjectDetailViewMixin, ObjectOverviewViewMixin
+):
     """The config paths discovery stored; read-only, because discovery replaces the rows."""
+
+    # What a row expands to in the CLI-to-Path Finder's results.
+    overview_fields = {"description": None, "kind": None, "type": None, "module": None, "yang_schema": None}
 
     queryset = models.YangPath.objects.select_related("yang_schema__software_version", "yang_schema__device_type")
     filterset_class = filters.YangPathFilterSet

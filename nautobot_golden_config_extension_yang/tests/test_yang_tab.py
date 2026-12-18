@@ -72,8 +72,7 @@ class YangTabTest(TestCase):
     def test_rule_path_status_is_a_badge(self):
         self.assertBodyContains(
             self.tab(),
-            '<span class="badge bg-danger-subtle text-body border border-danger" '
-            'title="This software version\'s YANG schema has no such config path.">',
+            '<span class="badge bg-danger" title="This software version\'s YANG schema has no such config path.">',
         )
 
     def test_tab_says_when_the_user_may_not_view_schemas(self):

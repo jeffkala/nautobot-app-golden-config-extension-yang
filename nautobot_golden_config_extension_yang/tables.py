@@ -2,6 +2,7 @@
 
 import django_tables2 as tables
 from nautobot.apps.tables import BaseTable, ButtonsColumn, TagColumn, ToggleColumn
+from nautobot.core.tables import OverviewColumn
 
 from nautobot_golden_config_extension_yang import models
 
@@ -29,6 +30,107 @@ class YangSchemaModuleTable(BaseTable):  # pylint: disable=nb-sub-class-name
         default_columns = fields
         orderable = False
         empty_text = "No modules."
+        show_row_overviews = False
+
+
+PATH_MATCH_SOURCE = (
+    '{% if record.match.source == "reviewed" %}'
+    '{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="primary" '
+    'label="Lab-verified mapping" title="The app\'s catalog maps this CLI to this path; the mapping was proven on the '
+    'SR Linux lab and reviewed." %}'
+    "{% else %}"
+    '{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="secondary" '
+    'label="Name or description match" title="Words of the CLI line match this path\'s node names or its YANG '
+    'description." %}'
+    "{% endif %}"
+    "{% if record.match.used_module %}"
+    '{% include "nautobot_golden_config_extension_yang/inc/badge.html" with color="info" '
+    'label="Module in your rules" title="Your rules on this platform already check paths in this path\'s module, so '
+    'it ranks first." %}'
+    "{% endif %}"
+)
+PATH_MATCH_MODULE = (
+    "{% if record.stored %}"
+    '<a href="{{ record.module_source_url }}" '
+    'title="Open the source of {{ record.module }}">'
+    '<span class="mdi mdi-file-code-outline" aria-hidden="true"></span>'
+    '<span class="visually-hidden">Open the source of {{ record.module }}</span></a>'
+    "{% endif %}"
+)
+
+
+APP = "plugins:nautobot_golden_config_extension_yang"
+
+
+def _path_status_column(verbose_name: str) -> tables.TemplateColumn:
+    return tables.TemplateColumn(
+        verbose_name=verbose_name,
+        template_code='{% include "nautobot_golden_config_extension_yang/inc/path_status.html" with status=value %}',
+    )
+
+
+class StoredPathOverviewColumn(OverviewColumn):
+    """Core's row overview toggle, left out of rows for paths no stored schema has."""
+
+    def render(self, record, table, value, bound_column, **kwargs):
+        """Render the toggle only for a stored path."""
+        if not record.stored:
+            return ""
+        return super().render(record=record, table=table, value=value, bound_column=bound_column, **kwargs)
+
+
+# Rows are finder matches, shown as the `YangPath` records whose overview they expand to; `Meta.model` is
+# `YangPath` for that overview, so the name follows what the table lists.
+class PathMatchTable(BaseTable):  # pylint: disable=nb-sub-class-name
+    # pylint: disable=R0903
+    """CLI-to-Path Finder matches for one CLI line, in rank order, with each path's status per schema.
+
+    Rows are `YangPath` records of the newest schema that has the path, or unsaved ones for a lab-verified mapping
+    no stored schema has. Each carries `match` (its `PathMatch`), `ticked`, `stored`, and `schema_<n>`, its status
+    on the n-th of `schemas`.
+    """
+
+    use = tables.TemplateColumn(
+        verbose_name="",
+        template_code=(
+            '<input type="checkbox" class="form-check-input" name="path" value="{{ record.match.path }}" '
+            'aria-label="Use {{ record.match.path }}"{% if record.ticked %} checked{% endif %}>'
+        ),
+        attrs={"td": {"class": "nb-w-0"}},
+    )
+    path = tables.TemplateColumn(
+        template_code=(
+            "<code>{{ record.match.path }}</code>"
+            '{% if record.match.cli %}<div class="text-muted small">{{ record.match.cli }}</div>{% endif %}'
+        ),
+    )
+    match = tables.TemplateColumn(verbose_name="Match", template_code=PATH_MATCH_SOURCE)
+    module = tables.TemplateColumn(
+        verbose_name="Module", template_code=PATH_MATCH_MODULE, attrs={"td": {"class": "nb-w-0"}}
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.YangPath
+        fields = ("use", "path", "match", "module")
+        sequence = ("overview", "use", "path", "match", "module", "...")
+        orderable = False
+        empty_text = "No matching paths."
+
+    def __init__(self, *args, schemas=(), **kwargs):
+        """Add the row overview toggle, and one status column per schema."""
+        extra_columns = [
+            ("overview", StoredPathOverviewColumn(url_name=f"{APP}:yangpath_overview")),
+            *((f"schema_{index}", _path_status_column(str(schema))) for index, schema in enumerate(schemas)),
+        ]
+        super().__init__(
+            *args,
+            extra_columns=extra_columns,
+            row_overviews_visibility=BaseTable.RowOverviewsVisibility.HIDE,
+            configurable=False,
+            **kwargs,
+        )
 
 
 class YangModuleTable(BaseTable):
@@ -182,3 +284,5 @@ class YangPathTable(BaseTable):
         model = models.YangPath
         fields = ("name", "path", "kind", "type", "module", "description", "yang_schema")
         default_columns = ("name", "kind", "type", "module", "yang_schema")
+        # As core's location tree: a row's caret expands its children.
+        show_row_overviews = False

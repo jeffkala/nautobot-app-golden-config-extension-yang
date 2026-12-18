@@ -53,6 +53,29 @@ class YangSchemaViewTest(DiscoveredViewTestMixin, *DISCOVERED_VIEW_TESTS):  # py
         with self.subTest("A module the schema does not compile is not found"):
             self.assertHttpStatus(self.client.get(models.module_source_url(yang_schema.pk, "lab-nope")), 404)
 
+    def test_app_tabs_follow_core_tabs_with_counts(self):
+        self.add_permissions("nautobot_golden_config_extension_yang.view_yangschema")
+        yang_schema = models.YangSchema.objects.get(software_version__version="26.7.2", device_type=None)
+        body = self.client.get(yang_schema.get_absolute_url()).content.decode()
+        tabs = (self._tab_url(yang_schema, tab) for tab in ("rule_paths", "upgrade_impact", "modules", "compile_log"))
+        positions = [body.index('#advanced"'), *(body.index(f'href="{url}"') for url in tabs)]
+        self.assertEqual(positions, sorted(positions))
+        for count in (len(yang_schema.path_status), len(yang_schema.modules)):
+            with self.subTest(count=count):
+                self.assertRegex(body, rf'<span class="badge[^"]*">\s*{count}\s*</span>')
+
+    def test_modules_tab_searches_and_configures_columns(self):
+        self.add_permissions("nautobot_golden_config_extension_yang.view_yangschema")
+        yang_schema = models.YangSchema.objects.get(software_version__version="26.7.2", device_type=None)
+        names = sorted(entry["name"] for entry in yang_schema.modules)
+        response = self.client.get(self._tab_url(yang_schema, "modules"), {"tab": "modules", "q": names[0]})
+        self.assertBodyContains(response, 'name="q"')
+        self.assertTrue(response.context["module_table"].configurable)
+        self.assertEqual(
+            {row["name"] for row in response.context["module_table"].data},
+            {name for name in names if names[0] in name},
+        )
+
     def test_rule_paths_modules_and_compile_log_are_tabs(self):
         self.add_permissions("nautobot_golden_config_extension_yang.view_yangschema")
         yang_schema = models.YangSchema.objects.get(software_version__version="26.7.2", device_type=None)
@@ -104,7 +127,7 @@ class YangSchemaViewTest(DiscoveredViewTestMixin, *DISCOVERED_VIEW_TESTS):  # py
         )
         self.assertHttpStatus(response, 200)
         self.assertBodyContains(response, f'href="{yang_schema.get_absolute_url()}"')
-        self.assertBodyContains(response, 'class="badge bg-success-subtle text-body border border-success"')
+        self.assertBodyContains(response, 'class="badge bg-success"')
         self.assertBodyContains(response, "gNMI")
         # The platforms' schemas have two or three config paths; the device type schema has none.
         self.assertEqual({row.path_count for row in response.context["table"].data}, {0, 2, 3})
@@ -162,6 +185,12 @@ class YangPathViewTest(  # pylint: disable=too-many-ancestors
     @classmethod
     def setUpTestData(cls):
         fixtures.create_schemas()
+
+    def test_overview_shows_the_description(self):
+        self.add_permissions("nautobot_golden_config_extension_yang.view_yangpath")
+        yang_path = models.YangPath.objects.exclude(description="").first()
+        url = reverse("plugins:nautobot_golden_config_extension_yang:yangpath_overview", kwargs={"pk": yang_path.pk})
+        self.assertBodyContains(self.client.get(url, headers={"HX-Request": "true"}), yang_path.description)
 
     def test_module_links_to_its_source(self):
         self.add_permissions("nautobot_golden_config_extension_yang.view_yangpath")

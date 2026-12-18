@@ -136,6 +136,10 @@ class FinderPageTest(TestCase):
         self.assertBodyContains(response, "You need permission to add compliance rules.")
         yang_schema = response.context["schemas"][0]
         self.assertBodyContains(response, f'href="{models.module_source_url(yang_schema.pk, "lab-sys")}"')
+        ntp = models.YangPath.objects.get(yang_schema=yang_schema, path=fixtures.NTP)
+        self.assertBodyContains(
+            response, f'hx-get="{reverse(f"plugins:{APP}:yangpath_overview", kwargs={"pk": ntp.pk})}"'
+        )
 
     def test_continue_opens_the_rule_form_with_every_ticked_path(self):
         self.allow("nautobot_golden_config.add_compliancerule")

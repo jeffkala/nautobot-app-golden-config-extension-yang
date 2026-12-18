@@ -1,0 +1,2 @@
+Changed the CLI-to-Path Finder results to a table per CLI line, with an expandable overview per path and an icon linking to the module source.
+Changed the YANG schema detail page to show its fields at full width and its tabs after Nautobot's own, with counts, and added column configuration and a search by module name, revision or deviation to its Modules tab.
