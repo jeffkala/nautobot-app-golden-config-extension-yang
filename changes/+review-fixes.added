@@ -1,0 +1,1 @@
+Added bulk editing of tags, custom fields and notes to YANG schemas and YANG modules, and tag and custom field updates over the REST API.

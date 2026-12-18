@@ -2,6 +2,7 @@
 
 import django_tables2 as tables
 from nautobot.apps.tables import BaseTable, ButtonsColumn, TagColumn, ToggleColumn
+from nautobot.apps.templatetags import placeholder
 from nautobot.core.tables import OverviewColumn
 
 from nautobot_golden_config_extension_yang import models
@@ -139,13 +140,14 @@ class YangModuleTable(BaseTable):
 
     pk = ToggleColumn()
     name = tables.Column(linkify=True)
+    tags = TagColumn(url_name="plugins:nautobot_golden_config_extension_yang:yangmodule_list")
     actions = ButtonsColumn(models.YangModule, buttons=("changelog", "delete"))
 
     class Meta(BaseTable.Meta):
         """Meta attributes."""
 
         model = models.YangModule
-        fields = ("pk", "name", "revision", "sha256", "actions")
+        fields = ("pk", "name", "revision", "sha256", "tags", "actions")
         default_columns = ("pk", "name", "revision", "actions")
 
 
@@ -169,7 +171,7 @@ class YangSchemaTable(BaseTable):
             "with status=record.compile_status label=record.get_compile_status_display %}"
         ),
     )
-    modules = tables.Column(verbose_name="Modules", orderable=False)
+    modules = tables.Column(accessor="module_count", verbose_name="Modules", orderable=False)
     path_count = tables.Column(verbose_name="Config Paths")
     tags = TagColumn(url_name="plugins:nautobot_golden_config_extension_yang:yangschema_list")
     actions = ButtonsColumn(models.YangSchema, buttons=("changelog", "delete"))
@@ -212,11 +214,52 @@ class YangSchemaTable(BaseTable):
 
     def render_protocols(self, value):
         """List the protocols that answered."""
-        return ", ".join(value) or "—"
+        return ", ".join(value) or placeholder(None)
 
-    def render_modules(self, value):
-        """Count the modules the device advertises; submodules and other sources it does not advertise are left out."""
-        return sum(1 for entry in value if "features" in entry)
+
+def schema_choice_column(selected_pk, several: bool) -> tables.TemplateColumn:
+    """The YANG tab's buttons for a schema row: show it (when the version has several), and its upgrade impact."""
+    return tables.TemplateColumn(
+        verbose_name="",
+        attrs={"td": {"class": "text-end text-nowrap"}},
+        extra_context={"selected_pk": selected_pk, "several": several},
+        template_code=(
+            "{% if several %}{% if record.pk == selected_pk %}"
+            '<span class="btn btn-sm btn-secondary disabled">Shown</span>'
+            "{% else %}"
+            '<a class="btn btn-sm btn-outline-secondary" href="?tab=yang&amp;schema={{ record.pk }}">Show</a>'
+            "{% endif %}{% endif %} "
+            '<a class="btn btn-sm btn-outline-secondary" '
+            "href=\"{% url 'plugins:nautobot_golden_config_extension_yang:yangschema_upgrade_impact' pk=record.pk %}"
+            '?tab=upgrade_impact">Upgrade Impact</a>'
+        ),
+    )
+
+
+PATH_STATUS = '{% include "nautobot_golden_config_extension_yang/inc/path_status.html" with status=record.status %}'
+
+
+# Rows are a schema's rule path statuses (`views.path_rows`), not records; `Meta.model` is set because
+# `ObjectsTablePanel` reads it, and they are paths, so the name follows what the table lists.
+class RulePathTable(BaseTable):  # pylint: disable=nb-sub-class-name
+    # pylint: disable=R0903
+    """What discovery read at each rule path of one schema: rows are entries of `YangSchema.path_status`."""
+
+    path = tables.TemplateColumn(template_code="<code>{{ value }}</code>")
+    status = tables.TemplateColumn(template_code=PATH_STATUS)
+    kind = tables.Column()
+    type = tables.Column()
+    detail = tables.Column(attrs={"td": {"class": "text-wrap"}})
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.YangPath
+        fields = ("path", "status", "kind", "type", "detail")
+        default_columns = fields
+        orderable = False
+        empty_text = "No catalog or rule paths for this platform."
+        show_row_overviews = False
 
 
 # Nautobot's location tree (`LOCATION_TREE_LINK`), for config paths: each node expands to its children in place.
@@ -224,7 +267,7 @@ YANG_PATH_TREE_LINK = """
 {% load helpers %}
 {% spaceless %}
     {% if not table.hide_hierarchy_ui %}
-        {% with children_exists=record.children.exists %}
+        {% with children_exists=record.has_children %}
             {% for i in record.tree_depth|as_range %}
                 <span class="nb-subtree"></span>
             {% endfor %}

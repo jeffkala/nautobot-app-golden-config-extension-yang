@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load form_helpers %}
+{% load form_helpers helpers %}
 {% load render_table from django_tables2 %}
 
 {% block content %}
@@ -19,7 +19,7 @@
             {% endif %}
             {% for group in groups %}
                 <div class="card mb-3">
-                    <div class="card-header"><strong>{{ group.line }}</strong> <span class="badge bg-secondary">{{ group.table.rows|length }}</span></div>
+                    <div class="card-header"><strong>{{ group.line }}</strong> {% badge group.table.rows|length True %}</div>
                     <div class="table-responsive">{% render_table group.table "inc/table.html" %}</div>
                 </div>
             {% endfor %}

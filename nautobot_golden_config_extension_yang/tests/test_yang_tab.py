@@ -11,6 +11,11 @@ from nautobot_golden_config_extension_yang import compiled, models
 from nautobot_golden_config_extension_yang.tests import fixtures
 
 APP = "plugins:nautobot_golden_config_extension_yang"
+TAB_PERMISSIONS = (
+    "dcim.view_softwareversion",
+    "nautobot_golden_config_extension_yang.view_yangschema",
+    "nautobot_golden_config_extension_yang.view_yangpath",
+)
 
 
 class YangTabTest(TestCase):
@@ -28,7 +33,7 @@ class YangTabTest(TestCase):
         cache.clear()
         compiled.clear()
         self.addCleanup(compiled.clear)
-        self.add_permissions("dcim.view_softwareversion", "nautobot_golden_config_extension_yang.view_yangschema")
+        self.add_permissions(*TAB_PERMISSIONS)
 
     def tab(self, version=None, **params):
         """GET the YANG tab of a software version, 1.0 by default."""
@@ -56,18 +61,18 @@ class YangTabTest(TestCase):
         )
 
     def test_path_search_matches_paths_and_descriptions(self):
-        content = self.tab(path="hostname").content.decode()
-        self.assertIn("1 path contain", content)
-        self.assertIn(fixtures.HOSTNAME, content)
+        response = self.tab(path="hostname")
+        self.assertEqual([row.path for row in response.context["path_table"].data], [fixtures.HOSTNAME])
+        self.assertBodyContains(response, "that contain <code>hostname</code>")
         self.assertIn("lab-sys:system/ntp/server/prefer", self.tab(path="reachable").content.decode())
 
-    def test_config_paths_are_paged(self):
-        with mock.patch("nautobot_golden_config_extension_yang.views.PATHS_PER_PAGE", 2):
-            response = self.tab(page=2)
-        page = response.context["paths_page"]
-        self.assertEqual(page.number, 2)
-        self.assertBodyContains(response, f"Page 2 of {page.paginator.num_pages}")
-        self.assertIn("page=1", response.context["previous_page_query"])
+    def test_config_paths_are_paged_with_the_tab_kept(self):
+        response = self.tab(per_page=2, page=2, schema=self.old_schema.pk)
+        self.assertEqual(response.context["path_table"].page.number, 2)
+        self.assertEqual(len(response.context["path_table"].page.object_list), 2)
+        self.assertRegex(
+            response.content.decode(), r'href="\?[^"]*tab=yang[^"]*page=1|href="\?[^"]*page=1[^"]*tab=yang'
+        )
 
     def test_rule_path_status_is_a_badge(self):
         self.assertBodyContains(

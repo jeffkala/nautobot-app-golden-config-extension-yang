@@ -1,0 +1,3 @@
+Fixed adding notes to YANG schemas and YANG modules over the REST API, which returned 405.
+Fixed the Modules tab count and the YANG schema list's module count disagreeing.
+Fixed the CLI-to-Path Finder listing config paths the user may not view.

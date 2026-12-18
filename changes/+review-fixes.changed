@@ -1,0 +1,2 @@
+Changed the Software Version YANG tab and the YANG schema Rule Paths tab to standard Nautobot tables with pagination and status badges.
+Changed YANG path queries to sort without joining the schema's software version and device type, which speeds up the path list and the finder.

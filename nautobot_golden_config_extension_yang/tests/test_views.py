@@ -1,7 +1,9 @@
 """Test the app's UI views for the records discovery writes."""
 
+from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 from nautobot.apps.testing import TestCase, ViewTestCases
+from nautobot.extras.models import Tag
 
 from nautobot_golden_config_extension_yang import models
 from nautobot_golden_config_extension_yang.tests import fixtures
@@ -12,8 +14,17 @@ class DiscoveredViewTestMixin:  # pylint: disable=too-few-public-methods
 
     @classmethod
     def setUpTestData(cls):  # pylint: disable=invalid-name
-        """Create the records."""
+        """Create the records, and a tag for bulk edit to add."""
         fixtures.create_schemas()
+        tag = Tag.objects.create(name="Reviewed")
+        tag.content_types.add(ContentType.objects.get_for_model(cls.model))
+        cls.bulk_edit_data = {"add_tags": [tag.pk]}
+
+    def test_bulk_edit_objects_with_constrained_permission(self):
+        self.skipTest(
+            "Core's test constrains the permission on the first bulk edit field as a model field; bulk edit here "
+            "changes only tags, which are not one."
+        )
 
 
 DISCOVERED_VIEW_TESTS = (
@@ -23,6 +34,7 @@ DISCOVERED_VIEW_TESTS = (
     ViewTestCases.ListObjectsViewTestCase,
     ViewTestCases.DeleteObjectViewTestCase,
     ViewTestCases.BulkDeleteObjectsViewTestCase,
+    ViewTestCases.BulkEditObjectsViewTestCase,
 )
 
 
@@ -143,7 +155,8 @@ class YangModuleListTest(TestCase):
         response = self.client.get(module.get_absolute_url())
         self.assertHttpStatus(response, 200)
         self.assertBodyContains(response, '<pre class="gcyang-scrolling-code">')
-        self.assertBodyContains(response, "nautobot_golden_config_extension_yang/css/yang.css")
+        # The stylesheet is in the page's <head>, which `assertBodyContains` does not search.
+        self.assertIn("nautobot_golden_config_extension_yang/css/yang.css", response.content.decode())
 
     def test_list_defers_the_source(self):
         fixtures.create_modules()

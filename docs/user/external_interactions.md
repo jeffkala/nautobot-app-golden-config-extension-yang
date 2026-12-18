@@ -14,7 +14,7 @@ None.
 
 ## Nautobot REST API endpoints
 
-The app adds read and delete endpoints for discovered records:
+The app adds endpoints for the records discovery writes:
 
-- `/api/plugins/golden-config-extension-yang/yang-modules/`
-- `/api/plugins/golden-config-extension-yang/yang-schemas/`
+- `/api/plugins/golden-config-extension-yang/yang-modules/` and `/api/plugins/golden-config-extension-yang/yang-schemas/`: read, delete, notes, and updates of `tags` and `custom_fields`. Discovery writes every other field, so an update leaves those unchanged, and creating a record returns `405 Method Not Allowed`.
+- `/api/plugins/golden-config-extension-yang/yang-paths/`: read only, because discovery replaces the rows. Each path includes its `tree_depth`.

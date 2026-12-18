@@ -1,11 +1,7 @@
 """Models for Golden Config – YANG Extension (ADR-0044, ADR-0048): one YANG schema per software version, its module sources and its config paths."""
 
-from functools import reduce
-from operator import or_
-
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 from nautobot.apps.constants import CHARFIELD_MAX_LENGTH
@@ -119,12 +115,12 @@ class YangSchema(PrimaryModel):  # pylint: disable=too-many-ancestors
 
     def source_modules(self):
         """Return the stored `YangModule` sources this schema compiles: every source discovery stored for it."""
-        keys = self.module_keys
-        if not keys:
-            return YangModule.objects.none()
-        return YangModule.objects.filter(
-            reduce(or_, (Q(name=name, revision=revision, sha256=sha256) for name, revision, sha256 in keys))
-        )
+        return YangModule.objects.filter(sha256__in=[sha256 for _, _, sha256 in self.module_keys])
+
+    @property
+    def module_count(self) -> int:
+        """The number of modules in the schema's inventory, as its Modules tab lists them."""
+        return len(self.modules)
 
     def path_index(self) -> dict[str, PathInfo]:
         """Return the schema's config paths from its `YangPath` rows, keyed by path; one query."""
@@ -187,7 +183,8 @@ class YangPath(TreeModel, BaseModel):
     class Meta:
         """Meta class."""
 
-        ordering = ["yang_schema", "path"]
+        # The schema's ID, not the schema: ordering by the relation would join its software version and device type.
+        ordering = ["yang_schema_id", "path"]
         unique_together = [["yang_schema", "path"]]
         verbose_name = "YANG path"
 

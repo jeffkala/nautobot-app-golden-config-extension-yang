@@ -3,8 +3,7 @@
 import uuid
 from urllib.parse import urlencode
 
-from django.core.paginator import Paginator
-from django.db.models import Count, Q
+from django.db.models import Count, Exists, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.template.loader import render_to_string
@@ -13,7 +12,6 @@ from django.utils.html import format_html
 from django_tables2 import RequestConfig
 from nautobot.apps.templatetags import badge
 from nautobot.apps.ui import (
-    DataTablePanel,
     DistinctViewTab,
     ObjectDetailContent,
     ObjectFieldsPanel,
@@ -25,6 +23,7 @@ from nautobot.apps.ui import (
 from nautobot.apps.views import (
     EnhancedPaginator,
     ObjectBulkDestroyViewMixin,
+    ObjectBulkUpdateViewMixin,
     ObjectChangeLogViewMixin,
     ObjectDestroyViewMixin,
     ObjectDetailViewMixin,
@@ -40,24 +39,19 @@ from nautobot.dcim.views import SoftwareVersionUIViewSet
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from nautobot_golden_config_extension_yang import choices, filters, forms, models, tables
+from nautobot_golden_config_extension_yang import filters, forms, models, tables
 from nautobot_golden_config_extension_yang.api import serializers
 from nautobot_golden_config_extension_yang.reports import upgrade_impact
 
-# The YANG tab lists a schema's config paths a page at a time.
-PATHS_PER_PAGE = 50
-PATH_COLUMNS = ["path", "status_label", "kind", "type", "detail"]
 MODULE_SEARCH_KEYS = ("name", "revision", "deviations")
 
 
 def path_rows(yang_schema: models.YangSchema) -> list[dict]:
-    """Return the schema's rule path statuses as table rows, sorted by path, with each status and its label."""
-    labels = dict(choices.PathStatusChoices.CHOICES)
+    """Return the schema's rule path statuses as table rows, sorted by path."""
     return [
         {
             "path": path,
             "status": entry.get("status", ""),
-            "status_label": labels.get(entry.get("status"), entry.get("status", "")),
             "kind": entry.get("kind", ""),
             "type": entry.get("type", ""),
             "detail": entry.get("detail", ""),
@@ -85,6 +79,11 @@ def module_rows(yang_schema: models.YangSchema, user) -> list[dict]:
         }
         for entry in sorted(yang_schema.modules, key=lambda entry: entry["name"])
     ]
+
+
+def with_children():
+    """An annotation: whether a path has paths below it."""
+    return Exists(models.YangPath.objects.filter(parent=OuterRef("pk")))
 
 
 class CountedTab(DistinctViewTab):
@@ -121,15 +120,16 @@ class YangPathFieldsPanel(ObjectFieldsPanel):
         return super().render_value(key, value, context)
 
 
-class DiscoveredObjectViewSet(  # pylint: disable=abstract-method  # no edit mixin, so no form processing
+class DiscoveredObjectViewSet(  # pylint: disable=abstract-method  # no single-object edit, so no edit form
     ObjectListViewMixin,
     ObjectDetailViewMixin,
     ObjectDestroyViewMixin,
     ObjectBulkDestroyViewMixin,
+    ObjectBulkUpdateViewMixin,
     ObjectChangeLogViewMixin,
     ObjectNotesViewMixin,
 ):
-    """Views for records that discovery writes: list, detail and delete, no create or edit."""
+    """Views for records that discovery writes: list, detail, delete, and a bulk edit of tags and custom fields."""
 
     action_buttons = ("export",)
 
@@ -142,6 +142,7 @@ class YangModuleUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
     filterset_form_class = forms.YangModuleFilterForm
     serializer_class = serializers.YangModuleSerializer
     table_class = tables.YangModuleTable
+    bulk_update_form_class = forms.YangModuleBulkEditForm
 
     def get_queryset(self):
         """Leave the module source out of the list; only the detail page shows it."""
@@ -153,7 +154,7 @@ class YangModuleUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
     object_detail_content = ObjectDetailContent(
         panels=[
             ObjectFieldsPanel(
-                weight=100, section=SectionChoices.LEFT_HALF, fields="__all__", exclude_fields=["source"]
+                weight=100, section=SectionChoices.FULL_WIDTH, fields="__all__", exclude_fields=["source"]
             ),
             ScrollingCodePanel(
                 weight=200,
@@ -169,13 +170,19 @@ class YangModuleUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
 class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-ancestors,abstract-method
     """Views for YangSchema."""
 
-    queryset = models.YangSchema.objects.select_related(
-        "software_version__platform", "device_type", "discovered_from"
-    ).annotate(path_count=Count("paths"))
+    queryset = models.YangSchema.objects.select_related("software_version__platform", "device_type", "discovered_from")
     filterset_class = filters.YangSchemaFilterSet
     filterset_form_class = forms.YangSchemaFilterForm
     serializer_class = serializers.YangSchemaSerializer
     table_class = tables.YangSchemaTable
+    bulk_update_form_class = forms.YangSchemaBulkEditForm
+
+    def get_queryset(self):
+        """Count each schema's config paths for the list only."""
+        queryset = super().get_queryset()
+        if self.action == "list":
+            return queryset.annotate(path_count=Count("paths"))
+        return queryset
 
     object_detail_content = ObjectDetailContent(
         panels=[
@@ -203,13 +210,14 @@ class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
                 url_name="plugins:nautobot_golden_config_extension_yang:yangschema_rule_paths",
                 count=lambda yang_schema: len(yang_schema.path_status),
                 panels=[
-                    DataTablePanel(
+                    ObjectsTablePanel(
                         weight=100,
                         section=SectionChoices.FULL_WIDTH,
-                        label="Rule Paths",
-                        context_data_key="path_rows",
-                        columns=PATH_COLUMNS,
-                        column_headers=["Path", "Status", "Kind", "Type", "Detail"],
+                        table_title="Rule Paths",
+                        context_table_key="rule_path_table",
+                        include_paginator=True,
+                        enable_related_link=False,
+                        add_button_route=None,
                     ),
                 ],
             ),
@@ -224,7 +232,7 @@ class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
                 tab_id="modules",
                 label="Modules",
                 url_name="plugins:nautobot_golden_config_extension_yang:yangschema_modules",
-                count=lambda yang_schema: len(yang_schema.modules),
+                count=lambda yang_schema: yang_schema.module_count,
                 panels=[
                     ObjectsTablePanel(
                         weight=100,
@@ -262,7 +270,7 @@ class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
         """Add the rows of the tab being shown: the rule paths, or the module table."""
         context = super().get_extra_context(request, instance)
         if instance is not None and self.action == "rule_paths":
-            context["path_rows"] = path_rows(instance)
+            context["rule_path_table"] = tables.RulePathTable(path_rows(instance), user=request.user)
         if instance is not None and self.action == "modules":
             rows = module_rows(instance, request.user)
             search = request.GET.get("q", "").strip().lower()
@@ -305,6 +313,13 @@ class YangPathUIViewSet(  # pylint: disable=abstract-method
     # These filters pick whole trees or branches, so the rows keep their tree indentation.
     tree_filters = frozenset({"platform", "software_version", "yang_schema", "subtree", "max_depth"})
 
+    def get_queryset(self):
+        """Mark which rows have children, for the tree's expand buttons, in the same query."""
+        queryset = super().get_queryset()
+        if self.action in ("list", "children"):
+            return queryset.annotate(has_children=with_children())
+        return queryset
+
     def filter_queryset(self, queryset):
         """Keep the tree when only tree-preserving filters are set; any other filter lists full paths."""
         queryset = super().filter_queryset(queryset)
@@ -323,7 +338,7 @@ class YangPathUIViewSet(  # pylint: disable=abstract-method
     def children(self, request, *args, **kwargs):
         """The rows directly below one path, a page at a time, for its expand button."""
         instance = self.get_object()
-        children = instance.children.restrict(request.user, "view")
+        children = instance.children.restrict(request.user, "view").annotate(has_children=with_children())
         table = self.table_class(children, user=request.user, hide_hierarchy_ui=False, configurable=True)
         per_page = get_paginate_count(request)
         RequestConfig(request, {"paginator_class": EnhancedPaginator, "per_page": per_page}).configure(table)
@@ -367,7 +382,8 @@ class SoftwareVersionYangView(ObjectView):
         yang_schemas = list(
             models.YangSchema.objects.restrict(request.user, "view")
             .filter(software_version=instance)
-            .select_related("device_type", "discovered_from")
+            .select_related("software_version__platform", "device_type", "discovered_from")
+            .annotate(path_count=Count("paths"))
         )
         selected = next((s for s in yang_schemas if str(s.pk) == request.GET.get("schema")), None)
         if selected is None and yang_schemas:
@@ -377,27 +393,39 @@ class SoftwareVersionYangView(ObjectView):
                 "active_tab": "yang",
                 "object_detail_content": SoftwareVersionUIViewSet.object_detail_content,
                 "verbose_name": SoftwareVersion._meta.verbose_name,
-                "yang_schemas": yang_schemas,
                 "selected": selected,
                 "path_search": request.GET.get("path", "").strip(),
             }
         )
         if selected is None:
             return context
-        context["path_rows"] = path_rows(selected)
-        config_paths = selected.paths.order_by("path")
+        context["schema_table"] = tables.YangSchemaTable(
+            yang_schemas,
+            user=request.user,
+            configurable=False,
+            exclude=("pk", "platform", "actions"),
+            extra_columns=[("choose", tables.schema_choice_column(selected.pk, several=len(yang_schemas) > 1))],
+            orderable=False,
+        )
+        context["rule_path_table"] = tables.RulePathTable(path_rows(selected), user=request.user)
+        config_paths = selected.paths.restrict(request.user, "view").order_by("path")
         if context["path_search"]:
             search = context["path_search"]
             config_paths = config_paths.filter(Q(path__icontains=search) | Q(description__icontains=search))
-        page = Paginator(config_paths, PATHS_PER_PAGE).get_page(request.GET.get("page"))
-        query = {"tab": "yang", "schema": selected.pk, "path": context["path_search"]}
+        path_table = tables.YangPathTable(
+            config_paths, user=request.user, hide_hierarchy_ui=True, configurable=False, orderable=False
+        )
+        # A flat, searchable list: full paths, not the tree's node names.
+        path_table.columns.show("path")
+        path_table.columns.show("description")
+        path_table.columns.hide("name")
+        path_table.columns.hide("yang_schema")
+        RequestConfig(
+            request, {"paginator_class": EnhancedPaginator, "per_page": get_paginate_count(request)}
+        ).configure(path_table)
         context.update(
             {
-                "paths_page": page,
-                "previous_page_query": urlencode({**query, "page": page.previous_page_number()})
-                if page.has_previous()
-                else "",
-                "next_page_query": urlencode({**query, "page": page.next_page_number()}) if page.has_next() else "",
+                "path_table": path_table,
                 "path_list_url": f"{reverse('plugins:nautobot_golden_config_extension_yang:yangpath_list')}?"
                 + urlencode({"yang_schema": selected.pk, "max_depth": 1}),
             }

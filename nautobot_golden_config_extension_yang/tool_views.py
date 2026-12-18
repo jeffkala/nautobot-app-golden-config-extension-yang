@@ -35,9 +35,11 @@ def path_records(finder: PathFinder, matches: list[PathMatch], statuses: dict, s
     """Return a `PathMatchTable` row per match: the path of the newest schema that has it, or an unsaved one."""
     order = {yang_schema.pk: index for index, yang_schema in enumerate(finder.schemas)}
     stored: dict[str, YangPath] = {}
-    for yang_path in YangPath.objects.filter(
-        yang_schema__in=finder.schemas, path__in={keyless(match.path) for match in matches}
-    ).select_related("yang_schema"):
+    for yang_path in (
+        finder.paths()
+        .filter(yang_schema__in=finder.schemas, path__in={keyless(match.path) for match in matches})
+        .select_related("yang_schema")
+    ):
         newest = stored.get(yang_path.path)
         if newest is None or order[yang_path.yang_schema_id] < order[newest.yang_schema_id]:
             stored[yang_path.path] = yang_path

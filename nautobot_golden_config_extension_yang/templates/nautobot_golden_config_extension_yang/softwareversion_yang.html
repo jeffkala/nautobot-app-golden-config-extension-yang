@@ -1,41 +1,14 @@
 {% extends "generic/object_retrieve.html" %}
 {% load helpers %}
+{% load render_table from django_tables2 %}
 
 {% block title %}{{ object }} - YANG{% endblock title %}
 
 {% block content %}
     <div class="card mb-3">
         <div class="card-header"><strong>YANG Schemas</strong></div>
-        {% if yang_schemas %}
-            <table class="table table-hover mb-0">
-                <thead>
-                    <tr>
-                        <th>Schema</th>
-                        <th>Device Type</th>
-                        <th>Protocol</th>
-                        <th>Protocols That Answered</th>
-                        <th>Compile Status</th>
-                        <th>Discovered</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for yang_schema in yang_schemas %}
-                        <tr{% if yang_schema == selected %} class="table-active"{% endif %}>
-                            <td>{{ yang_schema|hyperlinked_object }}</td>
-                            <td>{{ yang_schema.device_type|hyperlinked_object }}</td>
-                            <td>{{ yang_schema.get_protocol_display }}</td>
-                            <td>{{ yang_schema.protocols|join:", "|placeholder }}</td>
-                            <td>{{ yang_schema.get_compile_status_display }}</td>
-                            <td>{{ yang_schema.discovered_at|date:"SHORT_DATETIME_FORMAT" }}</td>
-                            <td class="text-end">
-                                {% if yang_schemas|length > 1 %}<a class="btn btn-sm btn-outline-secondary" href="?tab=yang&amp;schema={{ yang_schema.pk }}">Select</a>{% endif %}
-                                <a class="btn btn-sm btn-outline-secondary" href="{% url 'plugins:nautobot_golden_config_extension_yang:yangschema_upgrade_impact' pk=yang_schema.pk %}?tab=upgrade_impact">Upgrade Impact</a>
-                            </td>
-                        </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+        {% if selected %}
+            <div class="table-responsive">{% render_table schema_table "inc/table.html" %}</div>
         {% elif not can_view_schemas %}
             <div class="card-body text-muted">
                 You do not have permission to view YANG schemas.
@@ -50,32 +23,17 @@
     {% if selected %}
         <div class="card mb-3">
             <div class="card-header">
-                <strong>Rule Paths</strong>
+                <strong>Rule Paths</strong> {% badge rule_path_table.rows|length %}
                 <span class="text-muted">— what discovery read on {{ selected.discovered_from|placeholder }}</span>
             </div>
-            <table class="table table-hover table-sm mb-0">
-                <thead><tr><th>Path</th><th>Status</th><th>Kind</th><th>Type</th><th>Detail</th></tr></thead>
-                <tbody>
-                    {% for row in path_rows %}
-                        <tr>
-                            <td><code>{{ row.path }}</code></td>
-                            <td>{% include "nautobot_golden_config_extension_yang/inc/path_status.html" with status=row.status %}</td>
-                            <td>{{ row.kind|placeholder }}</td>
-                            <td>{{ row.type|placeholder }}</td>
-                            <td>{{ row.detail|placeholder }}</td>
-                        </tr>
-                    {% empty %}
-                        <tr><td colspan="5" class="text-muted">No catalog or rule paths for this platform.</td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+            <div class="table-responsive">{% render_table rule_path_table "inc/table.html" %}</div>
         </div>
 
         <div class="card mb-3">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <span>
-                    <strong>Config Paths</strong>
-                    <span class="text-muted">— {{ paths_page.paginator.count }} path{{ paths_page.paginator.count|pluralize }}{% if path_search %} contain <code>{{ path_search }}</code> in the path or description{% endif %}</span>
+                    <strong>Config Paths</strong> {% badge path_table.paginator.count True %}
+                    {% if path_search %}<span class="text-muted">— path{{ path_table.paginator.count|pluralize }} that contain <code>{{ path_search }}</code> in the path or description</span>{% endif %}
                 </span>
                 <form method="get" class="d-flex gap-2">
                     <input type="hidden" name="tab" value="yang">
@@ -85,31 +43,8 @@
                     <a class="btn btn-sm btn-outline-secondary" href="{{ path_list_url }}">Open in YANG Paths</a>
                 </form>
             </div>
-            <table class="table table-sm table-hover mb-0">
-                <thead><tr><th>Path</th><th>Kind</th><th>Type</th><th>Module</th><th>Description</th></tr></thead>
-                <tbody>
-                    {% for yang_path in paths_page %}
-                        <tr>
-                            <td><code>{{ yang_path.path }}</code></td>
-                            <td>{{ yang_path.kind }}</td>
-                            <td>{{ yang_path.type|placeholder }}</td>
-                            <td>{{ yang_path.module }}</td>
-                            <td class="text-wrap">{{ yang_path.description|placeholder }}</td>
-                        </tr>
-                    {% empty %}
-                        <tr><td colspan="5" class="text-muted">{% if path_search %}No config path contains <code>{{ path_search }}</code>.{% else %}No config paths stored. Run discovery again to store them.{% endif %}</td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-            {% if paths_page.has_other_pages %}
-                <div class="card-footer d-flex justify-content-between align-items-center">
-                    <span class="text-muted">Page {{ paths_page.number }} of {{ paths_page.paginator.num_pages }}</span>
-                    <span>
-                        {% if previous_page_query %}<a class="btn btn-sm btn-outline-secondary" href="?{{ previous_page_query }}">Previous</a>{% endif %}
-                        {% if next_page_query %}<a class="btn btn-sm btn-outline-secondary" href="?{{ next_page_query }}">Next</a>{% endif %}
-                    </span>
-                </div>
-            {% endif %}
+            <div class="table-responsive">{% render_table path_table "inc/table.html" %}</div>
+            <div class="card-footer">{% include "inc/paginator.html" with paginator=path_table.paginator page=path_table.page %}</div>
         </div>
     {% endif %}
 {% endblock content %}

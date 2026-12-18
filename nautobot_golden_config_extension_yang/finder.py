@@ -204,17 +204,22 @@ class PathFinder:
     def __init__(self, platform: Platform, user):
         """Load the schemas `user` may view of `platform`, their discovery statuses and the modules its rules use."""
         self.platform = platform
+        self.user = user
         self.schemas = platform_schemas(platform, user)
         self.statuses = _statuses(self.schemas)
         self.used = rule_modules(platform)
         self._rows: list[tuple[str, str, str, str]] | None = None
 
+    def paths(self):
+        """Return the `YangPath` rows the user may view."""
+        return YangPath.objects.restrict(self.user, "view")
+
     def rows(self) -> list[tuple[str, str, str, str]]:
         """Return `(path, kind, module, description)` of every config path of the schemas, each path once."""
         if self._rows is None:
             rows: dict[str, tuple[str, str, str, str]] = {}
-            for row in YangPath.objects.filter(yang_schema__in=self.schemas).values_list(
-                "path", "kind", "module", "description"
+            for row in (
+                self.paths().filter(yang_schema__in=self.schemas).values_list("path", "kind", "module", "description")
             ):
                 rows.setdefault(row[0], row)
             self._rows = list(rows.values())
@@ -247,7 +252,7 @@ class PathFinder:
         """
         wanted = {keyless(path) for path in path_list}
         present = set(
-            YangPath.objects.filter(yang_schema__in=self.schemas, path__in=wanted).values_list("yang_schema_id", "path")
+            self.paths().filter(yang_schema__in=self.schemas, path__in=wanted).values_list("yang_schema_id", "path")
         )
         read = {
             yang_schema.pk: {keyless(path): entry.get("status", "") for path, entry in yang_schema.path_status.items()}

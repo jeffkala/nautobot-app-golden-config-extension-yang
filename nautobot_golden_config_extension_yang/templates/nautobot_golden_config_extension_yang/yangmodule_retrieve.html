@@ -1,0 +1,7 @@
+{% extends "generic/object_retrieve.html" %}
+{% load static %}
+
+{% block extra_styles %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'nautobot_golden_config_extension_yang/css/yang.css' %}">
+{% endblock extra_styles %}

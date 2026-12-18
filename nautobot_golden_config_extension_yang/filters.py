@@ -66,7 +66,6 @@ class YangPathFilterSet(BaseFilterSet):
         to_field_name="name",
         label="Platform (name or ID)",
     )
-    parent = django_filters.ModelMultipleChoiceFilter(queryset=models.YangPath.objects.all(), label="Parent path (ID)")
     subtree = django_filters.ModelMultipleChoiceFilter(
         queryset=models.YangPath.objects.all(),
         method="filter_subtree",

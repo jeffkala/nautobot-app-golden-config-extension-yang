@@ -38,9 +38,9 @@ To use a different protocol for some devices, set it in their config context:
 
 Each Software Version gets a **YANG** tab:
 
-- **YANG Schemas**: the schemas discovered for the version, with the protocol, the protocols that answered and the compile status. **Select** picks the schema the rest of the tab describes.
+- **YANG Schemas**: the schemas discovered for the version, with the protocol, the module and config path counts, and the compile status. When the version has several, **Show** picks the schema the rest of the tab describes; **Upgrade Impact** opens that schema's report.
 - **Rule Paths**: the status of each rule path, as the [YANG schema page](../models/yangschema.md#rule-path-status) explains.
-- **Config Paths**: every config path of the schema, 50 per page, with its kind, leaf type, module and description. The search box matches the path or the description; **Open in YANG Paths** opens the same paths in the **YANG Paths** list, which filters them by platform, software version, schema, module or kind.
+- **Config Paths**: every config path of the schema, with its kind, leaf type, module and description, paged like any Nautobot list. The search box matches the path or the description; **Open in YANG Paths** opens the same paths in the **YANG Paths** list, which filters them by platform, software version, schema, module or kind.
 
 The **YANG Schemas** list under **Golden Config > YANG** has the same schemas for all platforms, with their rule paths, modules and compile log on separate tabs. Filter it by platform, software version, device type, **Has a device type** (only the per-device-type schemas, or only the general ones), protocol, compile status or the device discovery read.
 

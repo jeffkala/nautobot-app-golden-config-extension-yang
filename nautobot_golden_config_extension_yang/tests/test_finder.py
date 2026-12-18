@@ -31,8 +31,8 @@ class FinderTest(TestCase):
         fixtures.discover(devices[0], fixtures.lab_sources(**{"lab-extra": fixtures.EXTRA}))
 
     def find(self, platform, text):
-        """Find paths as a user who may view YANG schemas."""
-        self.add_permissions(f"{APP}.view_yangschema")
+        """Find paths as a user who may view YANG schemas and their paths."""
+        self.add_permissions(f"{APP}.view_yangschema", f"{APP}.view_yangpath")
         return find_paths(platform, text, self.user)
 
     def test_words_drop_verbs_and_values_and_split_hyphens_and_plurals(self):
@@ -75,7 +75,7 @@ class FinderTest(TestCase):
         self.assertEqual([match for match in matches if match.source == "schema"], [])
 
     def test_status_per_software_version(self):
-        self.add_permissions(f"{APP}.view_yangschema")
+        self.add_permissions(f"{APP}.view_yangschema", f"{APP}.view_yangpath")
         finder = PathFinder(self.platform, self.user)
         (yang_schema,) = finder.schemas
         statuses = finder.version_statuses([fixtures.NTP, PREFER, "lab-sys:system/nope"])
@@ -102,6 +102,7 @@ class FinderPageTest(TestCase):
         """Let the user search and pick the platform and feature."""
         self.add_permissions(
             f"{APP}.view_yangschema",
+            f"{APP}.view_yangpath",
             "dcim.view_platform",
             "nautobot_golden_config.view_compliancefeature",
             *permissions,
@@ -135,11 +136,21 @@ class FinderPageTest(TestCase):
         self.assertBodyContains(response, 'name="path" value="lab-sys:system/ntp/server"')
         self.assertBodyContains(response, "You need permission to add compliance rules.")
         yang_schema = response.context["schemas"][0]
-        self.assertBodyContains(response, f'href="{models.module_source_url(yang_schema.pk, "lab-sys")}"')
         ntp = models.YangPath.objects.get(yang_schema=yang_schema, path=fixtures.NTP)
+        self.assertBodyContains(response, f'href="{models.module_source_url(yang_schema.pk, "lab-sys")}"')
         self.assertBodyContains(
             response, f'hx-get="{reverse(f"plugins:{APP}:yangpath_overview", kwargs={"pk": ntp.pk})}"'
         )
+
+    def test_paths_the_user_may_not_view_are_not_listed(self):
+        self.add_permissions(
+            f"{APP}.view_yangschema", "dcim.view_platform", "nautobot_golden_config.view_compliancefeature"
+        )
+        response = self.client.get(reverse(FINDER_URL), self.query())
+        self.assertHttpStatus(response, 200)
+        rows = [row for group in response.context["groups"] for row in group["table"].data]
+        self.assertFalse([row.path for row in rows if row.stored])
+        self.assertNotIn("nb-overview-toggle", response.content.decode())
 
     def test_continue_opens_the_rule_form_with_every_ticked_path(self):
         self.allow("nautobot_golden_config.add_compliancerule")
