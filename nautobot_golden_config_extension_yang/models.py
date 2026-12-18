@@ -6,6 +6,7 @@ from operator import or_
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
+from django.urls import reverse
 from django.utils import timezone
 from nautobot.apps.constants import CHARFIELD_MAX_LENGTH
 from nautobot.apps.models import BaseModel, PrimaryModel, TreeModel, extras_features
@@ -140,6 +141,14 @@ class YangSchema(PrimaryModel):  # pylint: disable=too-many-ancestors
         return {feature for entry in self.modules for feature in entry.get("features", ())}
 
 
+def module_source_url(yang_schema_pk, module: str) -> str:
+    """Return the URL that opens the source of `module` that a schema compiled."""
+    return reverse(
+        "plugins:nautobot_golden_config_extension_yang:yangschema_module_source",
+        kwargs={"pk": yang_schema_pk, "module": module},
+    )
+
+
 # Paths are stored without list keys. The longest SR Linux 26.7 config path is 262 characters; MySQL limits
 # an index to 3072 bytes (768 four-byte characters), which the unique index below must fit in with the schema ID.
 PATH_MAX_LENGTH = 512
@@ -169,6 +178,11 @@ class YangPath(TreeModel, BaseModel):
     description = models.TextField(blank=True)
 
     natural_key_field_names = ["yang_schema", "path"]
+
+    @property
+    def module_source_url(self) -> str:
+        """Return the URL that opens the source of the module defining this node, as the schema compiled it."""
+        return module_source_url(self.yang_schema_id, self.module)
 
     class Meta:
         """Meta class."""

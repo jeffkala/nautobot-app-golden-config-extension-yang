@@ -6,8 +6,9 @@ from urllib.parse import urlencode
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.http import Http404
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils.html import format_html
 from django_tables2 import RequestConfig
 from nautobot.apps.ui import (
     DataTablePanel,
@@ -84,6 +85,16 @@ class ScrollingCodePanel(ObjectTextPanel):
     """A code panel of fixed height that scrolls, for text as long as a module source."""
 
     body_content_template_path = "nautobot_golden_config_extension_yang/inc/scrolling_code.html"
+
+
+class YangPathFieldsPanel(ObjectFieldsPanel):
+    """The fields of a path, with its module linked to the module's source."""
+
+    def render_value(self, key, value, context):
+        """Link the module to the source its schema compiled."""
+        if key == "module":
+            return format_html('<a href="{}">{}</a>', context["object"].module_source_url, value)
+        return super().render_value(key, value, context)
 
 
 class DiscoveredObjectViewSet(  # pylint: disable=abstract-method  # no edit mixin, so no form processing
@@ -297,7 +308,7 @@ class YangPathUIViewSet(ObjectListViewMixin, ObjectDetailViewMixin):  # pylint: 
 
     object_detail_content = ObjectDetailContent(
         panels=[
-            ObjectFieldsPanel(
+            YangPathFieldsPanel(
                 weight=100,
                 section=SectionChoices.FULL_WIDTH,
                 fields=["path", "kind", "type", "module", "description", "yang_schema"],
@@ -355,6 +366,20 @@ class SoftwareVersionYangView(ObjectView):
             }
         )
         return context
+
+
+class YangSchemaModuleSourceView(ObjectView):
+    """Open the stored source of one module that a schema compiled, for links from its paths."""
+
+    queryset = models.YangSchema.objects.all()
+
+    def get(self, request, *args, **kwargs):
+        """Redirect to the module's source, or 404 when the schema has none the user may view."""
+        instance = get_object_or_404(self.queryset, pk=kwargs["pk"])
+        module = kwargs["module"]
+        hashes = [entry["sha256"] for entry in instance.modules if entry["name"] == module and "sha256" in entry]
+        source = models.YangModule.objects.restrict(request.user, "view").filter(name=module, sha256__in=hashes)
+        return redirect(get_object_or_404(source[:1]))
 
 
 class YangSchemaUpgradeImpactView(ObjectView):

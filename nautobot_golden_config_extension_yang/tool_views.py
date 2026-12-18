@@ -9,7 +9,9 @@ from nautobot.apps.views import ContentTypePermissionRequiredMixin, GenericView
 from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
 
 from nautobot_golden_config_extension_yang import forms
-from nautobot_golden_config_extension_yang.finder import PathFinder
+from nautobot_golden_config_extension_yang.choices import PathStatusChoices
+from nautobot_golden_config_extension_yang.finder import PathFinder, PathMatch
+from nautobot_golden_config_extension_yang.models import YangSchema, module_source_url
 
 APP = "nautobot_golden_config_extension_yang"
 ADD_RULE_PERMISSION = "nautobot_golden_config.add_compliancerule"
@@ -27,6 +29,14 @@ def rule_form_url(platform, feature, path_list: list[str]) -> str:
     if feature is not None:
         query["feature"] = feature.pk
     return f"{reverse('plugins:nautobot_golden_config:compliancerule_add')}?{urlencode(query)}"
+
+
+def module_link(match: PathMatch, statuses: list[tuple[YangSchema, str]]) -> str | None:
+    """Return the URL of the match's module source in the newest schema that has the path, or `None`."""
+    yang_schema = next((schema for schema, status in statuses if status != PathStatusChoices.NOT_IN_SCHEMA), None)
+    if yang_schema is None or not match.module:
+        return None
+    return module_source_url(yang_schema.pk, match.module)
 
 
 class CliPathFinderView(ContentTypePermissionRequiredMixin, GenericView):
@@ -68,7 +78,15 @@ class CliPathFinderView(ContentTypePermissionRequiredMixin, GenericView):
                 "groups": [
                     {
                         "line": line,
-                        "rows": [(match, statuses[match.path], match.path in selected) for match in matches],
+                        "rows": [
+                            (
+                                match,
+                                statuses[match.path],
+                                match.path in selected,
+                                module_link(match, statuses[match.path]),
+                            )
+                            for match in matches
+                        ],
                     }
                     for line, matches in found
                 ],

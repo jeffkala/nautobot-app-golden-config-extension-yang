@@ -47,6 +47,7 @@ class PathMatch:  # pylint: disable=too-many-instance-attributes
     cli: str = ""
     description: str = ""
     used_module: bool = False  # Whether the path is in a module the platform's rules already use.
+    module: str = ""  # The module that defines the path's node.
 
     @property
     def verified(self) -> bool:
@@ -93,6 +94,14 @@ def path_modules(path: str) -> set[str]:
         return {segment.module for segment in paths.parse(path) if segment.module}
     except paths.PathError:
         return set()
+
+
+def defining_module(path: str) -> str:
+    """Return the module of a canonical path's last node: the last module the path names, or `""`."""
+    try:
+        return next((segment.module for segment in reversed(paths.parse(path)) if segment.module), "")
+    except paths.PathError:
+        return ""
 
 
 def rule_modules(platform: Platform) -> set[str]:
@@ -165,6 +174,7 @@ def _reviewed_matches(platform: Platform, line_words: set[str], statuses: dict[s
                     control=mapping.control,
                     cli=line,
                     used_module=bool(path_modules(path) & used),
+                    module=defining_module(path),
                 )
                 if path not in matches or match.score > matches[path].score:
                     matches[path] = match
@@ -194,6 +204,7 @@ def _schema_matches(rows, wanted: list[frozenset[str]], statuses: dict[str, str]
             kind=kind,
             description=description,
             used_module=module in used or bool(path_modules(path) & used),
+            module=module,
         )
     return matches
 

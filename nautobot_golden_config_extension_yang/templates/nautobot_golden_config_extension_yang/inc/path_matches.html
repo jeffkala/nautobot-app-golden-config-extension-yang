@@ -9,11 +9,12 @@
         </tr>
     </thead>
     <tbody>
-        {% for match, statuses, ticked in rows %}
+        {% for match, statuses, ticked, module_url in rows %}
             <tr>
                 <td><input type="checkbox" class="form-check-input" name="path" value="{{ match.path }}" aria-label="Use {{ match.path }}"{% if ticked %} checked{% endif %}></td>
                 <td>
                     <code>{{ match.path }}</code>
+                    {% if module_url %}<a href="{{ module_url }}" class="small ms-1" title="Open the source of {{ match.module }}"><i class="mdi mdi-file-code-outline" aria-hidden="true"></i> {{ match.module }}</a>{% endif %}
                     {% if match.cli %}<div class="text-muted small">{{ match.cli }}</div>{% elif match.description %}<div class="text-muted small">{{ match.description|truncatechars:160 }}</div>{% endif %}
                 </td>
                 <td>

@@ -23,6 +23,11 @@ urlpatterns = [
         views.YangSchemaUpgradeImpactView.as_view(),
         name="yangschema_upgrade_impact",
     ),
+    path(
+        "yang-schemas/<uuid:pk>/module-source/<str:module>/",
+        views.YangSchemaModuleSourceView.as_view(),
+        name="yangschema_module_source",
+    ),
     path("tools/cli-path-finder/", tool_views.CliPathFinderView.as_view(), name="cli_path_finder"),
 ]
 

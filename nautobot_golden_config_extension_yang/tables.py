@@ -171,6 +171,9 @@ class YangPathTable(BaseTable):
     )
     path = tables.TemplateColumn(template_code="<code>{{ value }}</code>")
     yang_schema = tables.Column(linkify=True, verbose_name="Schema")
+    module = tables.TemplateColumn(
+        template_code='<a href="{{ record.module_source_url }}" title="Open the module source">{{ value }}</a>'
+    )
     description = tables.Column(attrs={"td": {"class": "text-wrap"}})
 
     class Meta(BaseTable.Meta):

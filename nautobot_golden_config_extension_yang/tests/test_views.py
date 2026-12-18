@@ -40,6 +40,19 @@ class YangSchemaViewTest(DiscoveredViewTestMixin, *DISCOVERED_VIEW_TESTS):  # py
     def _tab_url(self, yang_schema, tab):
         return reverse(f"plugins:nautobot_golden_config_extension_yang:yangschema_{tab}", kwargs={"pk": yang_schema.pk})
 
+    def test_module_source_opens_the_source_the_schema_compiled(self):
+        self.add_permissions("nautobot_golden_config_extension_yang.view_yangschema")
+        yang_schema = models.YangSchema.objects.get(software_version__version="26.7.2", device_type=None)
+        name, _, sha256 = yang_schema.module_keys[0]
+        url = models.module_source_url(yang_schema.pk, name)
+        with self.subTest("A source the user may not view is not found"):
+            self.assertHttpStatus(self.client.get(url), 404)
+        self.add_permissions("nautobot_golden_config_extension_yang.view_yangmodule")
+        response = self.client.get(url)
+        self.assertRedirects(response, models.YangModule.objects.get(sha256=sha256).get_absolute_url())
+        with self.subTest("A module the schema does not compile is not found"):
+            self.assertHttpStatus(self.client.get(models.module_source_url(yang_schema.pk, "lab-nope")), 404)
+
     def test_rule_paths_modules_and_compile_log_are_tabs(self):
         self.add_permissions("nautobot_golden_config_extension_yang.view_yangschema")
         yang_schema = models.YangSchema.objects.get(software_version__version="26.7.2", device_type=None)
@@ -149,6 +162,18 @@ class YangPathViewTest(  # pylint: disable=too-many-ancestors
     @classmethod
     def setUpTestData(cls):
         fixtures.create_schemas()
+
+    def test_module_links_to_its_source(self):
+        self.add_permissions("nautobot_golden_config_extension_yang.view_yangpath")
+        yang_path = models.YangPath.objects.first()
+        link = f'<a href="{yang_path.module_source_url}"'
+        self.assertBodyContains(self.client.get(yang_path.get_absolute_url()), link)
+        listing = self.client.get(
+            reverse("plugins:nautobot_golden_config_extension_yang:yangpath_list"),
+            {"path": yang_path.path},
+            headers={"HX-Request": "true"},
+        )
+        self.assertBodyContains(listing, link)
 
     def test_top_level_list_expands_to_children(self):
         self.add_permissions("nautobot_golden_config_extension_yang.view_yangpath")

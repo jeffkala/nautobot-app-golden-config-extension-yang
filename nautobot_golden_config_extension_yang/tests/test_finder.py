@@ -8,7 +8,7 @@ from nautobot.apps.testing import TestCase
 from nautobot.dcim.models import Manufacturer, Platform
 from nautobot_golden_config.models import ComplianceFeature
 
-from nautobot_golden_config_extension_yang import choices
+from nautobot_golden_config_extension_yang import choices, models
 from nautobot_golden_config_extension_yang.finder import PathFinder, find_paths, words
 from nautobot_golden_config_extension_yang.tests import fixtures
 from nautobot_golden_config_extension_yang.tool_views import rule_form_url
@@ -134,6 +134,8 @@ class FinderPageTest(TestCase):
         self.assertEqual([group["line"] for group in response.context["groups"]], ["ntp servers", "hostname"])
         self.assertBodyContains(response, 'name="path" value="lab-sys:system/ntp/server"')
         self.assertBodyContains(response, "You need permission to add compliance rules.")
+        yang_schema = response.context["schemas"][0]
+        self.assertBodyContains(response, f'href="{models.module_source_url(yang_schema.pk, "lab-sys")}"')
 
     def test_continue_opens_the_rule_form_with_every_ticked_path(self):
         self.allow("nautobot_golden_config.add_compliancerule")
