@@ -147,12 +147,15 @@ def _unserved_note(names: list[str]) -> str:
     )
 
 
-def _compile_status(missing_imports: list[str], errors: Iterable[str]) -> str:
-    """A missing import also makes libyang reject the importing module, so it is reported as the cause."""
+def _compile_status(missing_imports: list[str], compiled) -> str:
+    """Return the status of a compile: a missing import first, as the cause of the modules it takes down.
+
+    A schema that compiled with some modules left out is partial; one where nothing compiled is an error.
+    """
     if missing_imports:
         return CompileStatusChoices.MISSING_IMPORTS
-    if errors:
-        return CompileStatusChoices.ERROR
+    if compiled.errors:
+        return CompileStatusChoices.PARTIAL if compiled.implemented else CompileStatusChoices.ERROR
     return CompileStatusChoices.OK
 
 
@@ -307,7 +310,7 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
             log.append(_unserved_note(unserved))
         with schema.compile_modules(sources, dict.fromkeys(sources, features)) as compiled:
             yang_schema.missing_imports = sorted((missing & imported) | set(compiled.missing))
-            yang_schema.compile_status = _compile_status(yang_schema.missing_imports, compiled.errors)
+            yang_schema.compile_status = _compile_status(yang_schema.missing_imports, compiled)
             yang_schema.compile_log = "\n".join([*log, *compiled.warnings, *compiled.errors])
             config_nodes = [info for info in compiled.index().values() if info.config]
         yang_schema.validated_save()
@@ -457,7 +460,8 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
             module = YangModule(name=name, revision=revision, sha256=sha256, source=text)
             module.validated_save()
             if module.conflicting_revisions.exists():
-                message = f"`{module}` has the same revision as a stored module but a different source."
+                # Not `name@revision`: Nautobot's log sanitizer redacts what looks like an email address.
+                message = f"`{module.name}` ({module.revision}) has the same revision as a stored module but a different source."
                 log.append(message)
                 self.logger.warning(message, extra={"object": module})
         return module

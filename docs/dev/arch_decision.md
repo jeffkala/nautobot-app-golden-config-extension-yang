@@ -835,6 +835,6 @@ Its matching is a keyword search, not a CLI parser:
 
 **Consequences:**
 
-- On the test devices, SONiC discovered over RESTCONF: 87 modules, 90 sources with the submodules, 1,010 config paths, compile ok. EOS discovered over NETCONF: 251 modules and 251 sources, 2,708 config paths. 21 not-supported deviations of leafref targets were dropped and one escape kept, all listed in the compile log. Two Arista modules are left out because they augment nodes EOS's own modules do not have (`arista-system-augments`, `arista-bgp-deviations`), so the schema's status is `error` under the existing rule that any left-out module is an error.
+- On the test devices, SONiC discovered over RESTCONF: 87 modules, 90 sources with the submodules, 1,010 config paths, compile ok. EOS discovered over NETCONF: 251 modules and 251 sources, 2,708 config paths. 21 not-supported deviations of leafref targets were dropped and one escape kept, all listed in the compile log. Two Arista modules are left out because they augment nodes EOS's own modules do not have (`arista-system-augments`, `arista-bgp-deviations`), so the schema's status is `partial`: a schema that compiled with modules left out is partial, and `error` now means nothing compiled.
 - A vendor's not-supported marking is lost for the nodes whose deviation is dropped; a rule on such a node passes validation although the device does not support it.
 - The inventory forms and the source URLs are covered by unit tests with RFC-form replies; there is no lab for EOS or SONiC (ADR-0013).

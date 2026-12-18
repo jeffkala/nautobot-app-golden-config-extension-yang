@@ -23,12 +23,14 @@ class CompileStatusChoices(ChoiceSet):
     PENDING = "pending"
     OK = "ok"
     MISSING_IMPORTS = "missing_imports"
+    PARTIAL = "partial"
     ERROR = "error"
 
     CHOICES = (
         (PENDING, "Pending"),
         (OK, "OK"),
         (MISSING_IMPORTS, "Missing imports"),
+        (PARTIAL, "Partial"),
         (ERROR, "Error"),
     )
 

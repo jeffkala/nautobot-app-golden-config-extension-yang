@@ -160,6 +160,16 @@ class SchemaDiscoveryTest(TestCase):
         self.assertIn("`lab-tools`", yang_schema.compile_log)
         self.assertTrue(yang_schema.paths.filter(path=fixtures.HOSTNAME).exists())
 
+    def test_schema_with_a_rejected_vendor_module_is_partial(self):
+        bad = (
+            'module lab-bad { namespace "urn:lab:bad"; prefix bad; import lab-sys { prefix sys; } revision 2024-01-01; '
+            'augment "/sys:system/sys:nope" { leaf extra { type string; } } }'
+        )
+        yang_schema = fixtures.discover(self.devices[0], fixtures.lab_sources(**{"lab-bad": bad})).schema
+        self.assertEqual(yang_schema.compile_status, choices.CompileStatusChoices.PARTIAL, yang_schema.compile_log)
+        self.assertIn("lab-bad: ", yang_schema.compile_log)
+        self.assertTrue(yang_schema.paths.filter(path=fixtures.HOSTNAME).exists())
+
     def test_known_revision_is_not_fetched_again(self):
         fixtures.discover(self.devices[0])
         changed = fixtures.lab_sources(fixtures.SYSTEM.replace("uint8", "uint16"))
@@ -186,7 +196,7 @@ class SchemaDiscoveryTest(TestCase):
         changed = fixtures.lab_sources(fixtures.SYSTEM.replace("uint8", "uint16"))
         yang_schema = fixtures.discover(self.devices[1], changed, force=True).schema
         self.assertIn(
-            "`lab-sys@2024-01-01` has the same revision as a stored module but a different source.",
+            "`lab-sys` (2024-01-01) has the same revision as a stored module but a different source.",
             yang_schema.compile_log,
         )
         self.assertEqual(models.YangModule.objects.filter(name="lab-sys", revision="2024-01-01").count(), 2)

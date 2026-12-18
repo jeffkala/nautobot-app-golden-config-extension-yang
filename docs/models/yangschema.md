@@ -10,7 +10,7 @@ Golden Config's jobs use the schema of the device's software version to read rul
 - `protocols` (list, shown as **Protocols that answered**): Every protocol the device answered on during discovery. Discovery picks the preferred protocol from these, gNMI first; the list is there so you can see what else the release supports.
 - `modules` (list): Every module the device advertised, with its revision, features and deviations, and the submodules and other sources the schema needed. Entries with a `sha256` have their source stored as a [YANG Module](yangmodule.md) and compiled.
 - `fingerprint` (string): SHA-256 of the inventory and the module sources; it changes whenever the compiled schema would.
-- `compile_status` (choice): `pending`, `ok`, `missing_imports` or `error`.
+- `compile_status` (choice): `pending`; `ok`; `missing_imports` when modules import modules the device did not serve; `partial` when the schema compiled but libyang rejected some vendor modules, which are left out and named in the compile log; or `error` when nothing compiled. Repairs of known vendor defects are listed in the compile log as warnings and do not change the status.
 - `compile_log` (text): What discovery logged while fetching and compiling.
 - `missing_imports` (list): Modules the schema imports but no source was found for.
 - `path_status` (dictionary): For each rule and catalog path, what discovery read: `verified`, `empty`, `error` or `not_in_schema`, with the node kind, leaf type and detail.

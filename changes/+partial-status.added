@@ -1,0 +1,1 @@
+Added the Partial compile status for a YANG schema that compiled with some vendor modules left out, which were reported as errors before.
