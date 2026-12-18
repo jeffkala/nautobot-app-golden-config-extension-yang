@@ -16,7 +16,6 @@ from yang_adapters import normalize
 from yang_adapters.types import DiscoveredModule, DiscoveredModules, RawResponse, SetResult
 
 from nautobot_golden_config_extension_yang import choices, models
-from nautobot_golden_config_extension_yang.catalog import CatalogEntry
 from nautobot_golden_config_extension_yang.discovery import SchemaDiscovery
 
 LAB_DRIVER = "lab_os"
@@ -37,7 +36,7 @@ SYSTEM = """module lab-sys { yang-version 1.1; namespace "urn:lab:sys"; prefix s
     container ntp {
       leaf enabled { type boolean; default false; }
       list server { key address; leaf address { type string; } leaf key-id { type uint8; }
-        leaf prefer { type boolean; default false; } } }
+        leaf prefer { type boolean; default false; description "Use this server first when several are reachable."; } } }
     container aaa { list user { key name; leaf name { type string; } leaf password { type string; } } }
     list acl-entry { key seq; ordered-by user; leaf seq { type uint32; } } } }"""
 # The next release: a new revision that adds `login-banner`.
@@ -48,16 +47,11 @@ DEVIATIONS = """module lab-dev { yang-version 1.1; namespace "urn:lab:dev"; pref
   import lab-sys { prefix sys; } revision 2024-01-01;
   deviation "/sys:system/sys:ntp/sys:server/sys:key-id" { deviate not-supported; } }"""
 EXTRA = """module lab-extra { yang-version 1.1; namespace "urn:lab:extra"; prefix x; revision 2020-01-01;
-  container extra { leaf motd { type string; } } }"""
+  container extra { leaf motd { type string; } leaf uptime { type uint32; config false; } } }"""
 
 NTP, AAA, ACL, HOSTNAME, BANNER = (
     f"lab-sys:system/{node}" for node in ("ntp", "aaa", "acl-entry", "hostname", "login-banner")
 )
-# Catalog controls on the lab paths, for the upgrade impact report.
-CATALOG_ENTRIES = [
-    CatalogEntry(f"lab-{index}", path.rsplit("/", 1)[-1], path)
-    for index, path in enumerate((HOSTNAME, BANNER, NTP, "lab-sys:system/ntp/server/key-id"))
-]
 DEVICE_DATA = {
     "lab-sys:system": {
         "hostname": "lab0",
@@ -95,12 +89,12 @@ class LabAdapter:
         pass
 
     def discover(self):
-        """Advertise the modules, plus an older import-only revision of `lab-types`."""
+        """Advertise the modules, plus an older import-only revision of `lab-types`; a `None` source is not served."""
         netconf = self.protocol == "netconf"
         modules = [
             DiscoveredModule(
                 name,
-                source.split("revision ")[1][:10],
+                source.split("revision ")[1][:10] if source else "2024-01-01",
                 deviations=("lab-dev",) if netconf and name == "lab-sys" else (),
             )
             for name, source in self.sources.items()
@@ -218,6 +212,19 @@ def create_modules():
         )
 
 
+def create_paths(yang_schema, *rows):
+    """Store config path rows, each `(kind, path, type, description)`, of `srl_nokia-system` for `yang_schema`."""
+    for kind, path, leaf_type, description in rows:
+        models.YangPath.objects.create(
+            yang_schema=yang_schema,
+            path=path,
+            kind=kind,
+            type=leaf_type,
+            module="srl_nokia-system",
+            description=description,
+        )
+
+
 def create_schemas():
     """Three platforms, each with one software version, a JSON rule and a YANG schema on a different protocol."""
     create_modules()
@@ -238,7 +245,7 @@ def create_schemas():
         entry = {"name": module.name, "revision": module.revision, "features": [], "deviations": []}
         if index == 0:
             entry["sha256"] = module.sha256
-        models.YangSchema.objects.create(
+        yang_schema = models.YangSchema.objects.create(
             software_version=software_version,
             protocol=protocol,
             protocols=[protocol],
@@ -247,6 +254,10 @@ def create_schemas():
             compile_status=choices.CompileStatusChoices.OK,
             path_status={path: {"status": choices.PathStatusChoices.VERIFIED, "kind": "leaf", "type": "string"}},
         )
+        create_paths(yang_schema, ("container", "srl_nokia-system:system", "", "System configuration."))
+        create_paths(yang_schema, ("leaf", path, "string", f"Name {index} of the system."))
+    # A third kind, so the kind filter can be tested with several values.
+    create_paths(yang_schema, ("list", "srl_nokia-system:system/server", "", "A server the system uses."))
     # Hardware whose modules differ from the rest of its version gets its own schema.
     version = SoftwareVersion.objects.get(version="26.7.2")
     models.YangSchema.objects.create(

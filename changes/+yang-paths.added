@@ -1,0 +1,1 @@
+Added the YANG Paths list and REST API, which list every config path of each discovered schema with its kind, type, module and description.

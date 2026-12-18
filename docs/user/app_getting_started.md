@@ -40,7 +40,7 @@ Golden Config does the backup, intended, compliance and remediation work, so mos
     - the control pack as the Jinja repository, with the path template `{{ obj.platform.network_driver }}.j2`;
     - the GraphQL query above as the SoT aggregation query.
 5. **Remediation setting.** Add one for the platform with the type **CUSTOM_REMEDIATION**. The app provides that remediation.
-6. **Jobs.** Nautobot installs jobs disabled. Enable **Discover YANG Schemas** and the Golden Config jobs you will run: **Execute All Golden Configuration Jobs - Multiple Device** (or **Backup Configurations**, **Generate Intended Configurations** and **Perform Configuration Compliance**), **Generate Config Plans** and **Deploy Config Plans**.
+6. **Jobs.** Nautobot installs jobs disabled. Enable **Discover YANG Schemas**, **Discover This Version** and the Golden Config jobs you will run: **Execute All Golden Configuration Jobs - Multiple Device** (or **Backup Configurations**, **Generate Intended Configurations** and **Perform Configuration Compliance**), **Generate Config Plans** and **Deploy Config Plans**. Then enable the **Discover YANG Schema** Job Button under **Jobs > Job Buttons**. The app creates it disabled, because Nautobot does not allow an enabled button for a disabled job.
 
 Two settings are optional:
 
@@ -49,9 +49,9 @@ Two settings are optional:
 
 ## Step 2 – Discover the Schemas
 
-Run the job **Discover YANG Schemas** for your devices' software versions. For each version, it asks one device which YANG modules it supports and picks the protocol (gNMI, then NETCONF, then RESTCONF). It fetches the modules the rules and the control catalog need, and compiles them. It then reads every rule path once to check that the device returns data there.
+Open a Software Version and click **Discover YANG Schema**, or run the job **Discover YANG Schemas** for several software versions at once. For each version, discovery asks one device which YANG modules it supports and picks the protocol (gNMI, then NETCONF, then RESTCONF). It stores the source of every module the device serves, compiles the whole release and stores its config paths with their descriptions. It then reads every rule path once to check that the device returns data there.
 
-When it finishes, open a Software Version and choose the **YANG** tab. It shows the schema, the status of each rule path and a browser of the schema's paths:
+When it finishes, choose the version's **YANG** tab. It shows the schema, the status of each rule path and the release's config paths:
 
 - **verified**: the device returned configuration at the path.
 - **empty**: the path is valid, but nothing is configured there yet.
@@ -81,9 +81,9 @@ Changes that hold secrets are never deployed. The secrets are masked in Nautobot
 
 ## Step 5 – Add Your Own Rule
 
-To check something the pack does not cover, open **Golden Config > YANG > CLI-to-Path Finder**, choose the platform and enter the CLI line you would have used, such as `set / system ntp server 192.0.2.1`. Pick a path from the ranked results and click **Create rule**. It opens Golden Config's compliance rule form already filled in. When you save it, the app checks the path against the platform's schemas and suggests the closest paths if it is not found.
+To check something the pack does not cover, open **Golden Config > Compliance Rules** and click **Add YANG Rule from CLI**. Choose the platform and the compliance feature, and enter the CLI lines you would have used, one per line, such as `set / system ssh-server mgmt timeout 600`. Tick the paths the rule should check from each line's ranked results, then click **Continue**. Golden Config's compliance rule form opens with the platform, feature and paths filled in. When you save it, the app checks the paths against the platform's schemas and suggests the closest paths for one it does not find.
 
-Then add a snippet for the rule to your Jinja repository and run discovery again, so the new path is read and verified.
+Then add a snippet for the rule to your Jinja repository and run discovery again, so the new paths are read and verified. Discovery fetches nothing new for this: the schema already has every config path of the release.
 
 ## What Are the Next Steps?
 

@@ -1,1 +1,1 @@
-Added a YANG tab to software versions that shows the YANG schema, the status of each rule path, and a searchable tree of schema paths.
+Added a YANG tab to software versions that shows the YANG schema, the status of each rule path, and the release's config paths with search.

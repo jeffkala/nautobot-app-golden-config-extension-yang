@@ -3,7 +3,7 @@
 # Metadata is inherited from Nautobot. If not including Nautobot in the environment, this should be added
 from importlib import metadata
 
-from nautobot.apps import NautobotAppConfig
+from nautobot.apps import NautobotAppConfig, nautobot_database_ready
 
 __version__ = metadata.version("nautobot-app-golden-config-extension-yang")
 
@@ -21,6 +21,17 @@ class GoldenConfigExtensionYangConfig(NautobotAppConfig):
     default_settings = {}
     docs_view_name = "plugins:nautobot_golden_config_extension_yang:docs"
     searchable_models = ["yangmodule", "yangschema"]
+
+    def ready(self):
+        """Create the app's Job Button once Nautobot's database is ready."""
+        super().ready()
+        # `signals` imports models. Django imports this module while it loads app configs, before any model can
+        # be imported, so the import waits for `ready()`.
+        from nautobot_golden_config_extension_yang.signals import (  # pylint: disable=import-outside-toplevel
+            create_discovery_button,
+        )
+
+        nautobot_database_ready.connect(create_discovery_button, sender=self)
 
 
 config = GoldenConfigExtensionYangConfig  # pylint:disable=invalid-name

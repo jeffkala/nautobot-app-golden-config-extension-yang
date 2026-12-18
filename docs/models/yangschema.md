@@ -8,8 +8,8 @@ Golden Config's jobs use the schema of the device's software version to read rul
 - `device_type` (Device Type): The device type the schema is for; empty for the version's schema.
 - `protocol` (choice): The protocol devices on this version are read and changed over: `gnmi`, `netconf` or `restconf`. A device's config context can override it.
 - `protocols` (list): The protocols that answered during discovery.
-- `modules` (list): Every module the device advertised, with its revision, features and deviations. Entries with a `sha256` are in scope: their source is stored as a [YANG Module](yangmodule.md) and compiled.
-- `fingerprint` (string): SHA-256 of the inventory and the in-scope module sources; it changes whenever the compiled schema would.
+- `modules` (list): Every module the device advertised, with its revision, features and deviations, and the submodules and other sources the schema needed. Entries with a `sha256` have their source stored as a [YANG Module](yangmodule.md) and compiled.
+- `fingerprint` (string): SHA-256 of the inventory and the module sources; it changes whenever the compiled schema would.
 - `compile_status` (choice): `pending`, `ok`, `missing_imports` or `error`.
 - `compile_log` (text): What discovery logged while fetching and compiling.
 - `missing_imports` (list): Modules the schema imports but no source was found for.

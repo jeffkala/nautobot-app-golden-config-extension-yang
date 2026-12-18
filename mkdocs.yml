@@ -115,6 +115,7 @@ nav:
       - Data Models:
           - YANG Schema: "models/yangschema.md"
           - YANG Module: "models/yangmodule.md"
+          - YANG Path: "models/yangpath.md"
   - Administrator Guide:
       - Install and Configure: "admin/install.md"
       - Upgrade: "admin/upgrade.md"

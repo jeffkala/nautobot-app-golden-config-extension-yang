@@ -1,7 +1,6 @@
 import unittest
 
 from yang_adapters import schema
-from yang_adapters.types import DiscoveredModule
 
 BASE = """
 module lab-sys {
@@ -11,7 +10,12 @@ module lab-sys {
   import lab-types { prefix t; }
   feature tacacs;
   container system {
-    leaf hostname { type t:name; }
+    leaf hostname {
+      type t:name;
+      description
+        "The name of the
+         system.";
+    }
     container aaa {
       if-feature tacacs;
       leaf enabled { type boolean; }
@@ -72,9 +76,14 @@ class TestCompile(unittest.TestCase):
         with schema.compile_modules(SOURCES, {"lab-sys": ["tacacs"], "lab-ntp": []}) as compiled:
             self.assertTrue(compiled.ok)
             index = compiled.index()
+        hostname = index["lab-sys:system/hostname"]
         self.assertEqual(
-            index["lab-sys:system/hostname"], schema.PathInfo("lab-sys:system/hostname", "leaf", True, "name (string)")
+            (hostname.path, hostname.kind, hostname.config, hostname.type, hostname.module),
+            ("lab-sys:system/hostname", "leaf", True, "name (string)", "lab-sys"),
         )
+        self.assertEqual(hostname.description, "The name of the system.")
+        # A node another module augments in is defined by that module.
+        self.assertEqual(index["lab-sys:system/lab-ntp:ntp/enabled"].module, "lab-ntp")
         self.assertEqual(index["lab-sys:system/server"].kind, "list")
         self.assertIn("lab-sys:system/aaa/enabled", index)
         self.assertIn("lab-sys:system/simple-mode", index)
@@ -157,30 +166,10 @@ module lab-acl-dev {
             self.assertIn("lab-sys:system/hostname", compiled.index())
 
 
-class TestScopeHelpers(unittest.TestCase):
+class TestSourceRevision(unittest.TestCase):
     def test_source_revision_is_newest_and_ignores_comments(self):
         source = (
             'module m { /* revision 2099-01-01; */ revision "2024-01-01"; revision 2025-06-30 { description "x"; } }'
         )
         self.assertEqual(schema.source_revision(source), "2025-06-30")
         self.assertIsNone(schema.source_revision("module m { }"))
-
-    def test_scope_roots_adds_deviations_of_named_modules(self):
-        modules = [
-            DiscoveredModule("openconfig-system", deviations=("srl-deviations",)),
-            DiscoveredModule("openconfig-interfaces", deviations=("other-deviations",)),
-        ]
-        roots = schema.scope_roots(
-            ["openconfig-system:system/ntp", "srl_nokia-system:system/srl_nokia-aaa:aaa"], modules
-        )
-        self.assertEqual(roots, {"openconfig-system", "srl-deviations", "srl_nokia-system", "srl_nokia-aaa"})
-
-    def test_module_paths_include_augmented_nodes(self):
-        index = {
-            "a:top": None,
-            "a:top/b:aug": None,
-            "a:top/b:aug/leaf": None,
-            "c:other": None,
-        }
-        self.assertEqual(set(schema.module_paths(index, "b")), {"a:top/b:aug", "a:top/b:aug/leaf"})
-        self.assertEqual(set(schema.module_paths(index, "a")), {"a:top", "a:top/b:aug", "a:top/b:aug/leaf"})

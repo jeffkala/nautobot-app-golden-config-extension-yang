@@ -70,15 +70,44 @@ class SchemaDiscoveryTest(TestCase):
         self.assertNotEqual(specific.pk, general.pk)
         self.assertEqual(rules.device_schema(device), specific)
 
-    def test_new_rule_path_brings_its_module_into_scope(self):
+    def test_every_served_module_is_stored_with_its_config_paths(self):
+        sources = fixtures.lab_sources(**{"lab-extra": fixtures.EXTRA})
+        yang_schema = fixtures.discover(self.devices[0], sources).schema
+        # No rule uses lab-extra; it is stored because the device serves it.
+        self.assertIn("lab-extra", {name for name, _, _ in yang_schema.module_keys})
+        rows = {row.path: row for row in yang_schema.paths.all()}
+        self.assertEqual(
+            (rows["lab-extra:extra/motd"].kind, rows["lab-extra:extra/motd"].module), ("leaf", "lab-extra")
+        )
+        self.assertEqual(rows[fixtures.HOSTNAME].type, "name (string)")
+        self.assertEqual(
+            rows["lab-sys:system/ntp/server/prefer"].description, "Use this server first when several are reachable."
+        )
+        # State nodes and nodes a deviation removes are not config paths.
+        self.assertNotIn("lab-extra:extra/uptime", rows)
+        self.assertNotIn("lab-sys:system/ntp/server/key-id", rows)
+
+    def test_new_rule_path_is_read_without_fetching_again(self):
         sources = fixtures.lab_sources(**{"lab-extra": fixtures.EXTRA})
         first = fixtures.discover(self.devices[0], sources).schema
-        self.assertNotIn("lab-extra", {name for name, _, _ in first.module_keys})
         fixtures.lab_rule(self.platform, "motd", "lab-extra:extra")
-        second = fixtures.discover(self.devices[0], sources).schema
-        self.assertEqual(second.pk, first.pk)
-        self.assertIn("lab-extra", {name for name, _, _ in second.module_keys})
-        self.assertEqual(second.path_status["lab-extra:extra"]["status"], STATUS.EMPTY)
+        second = fixtures.discover(self.devices[0], sources)
+        self.assertFalse(second.created)
+        self.assertEqual(second.schema.fingerprint, first.fingerprint)
+        self.assertEqual(second.schema.path_status["lab-extra:extra"]["status"], STATUS.EMPTY)
+
+    def test_schema_without_paths_is_rebuilt(self):
+        yang_schema = fixtures.discover(self.devices[0]).schema
+        yang_schema.paths.all().delete()
+        rebuilt = fixtures.discover(self.devices[0]).schema
+        self.assertEqual(rebuilt.pk, yang_schema.pk)
+        self.assertTrue(rebuilt.paths.filter(path=fixtures.HOSTNAME).exists())
+
+    def test_new_release_replaces_the_paths(self):
+        fixtures.discover(self.devices[0])
+        yang_schema = fixtures.discover(self.devices[0], fixtures.lab_sources(fixtures.SYSTEM_V2)).schema
+        self.assertTrue(yang_schema.paths.filter(path=fixtures.BANNER).exists())
+        self.assertEqual(yang_schema.paths.filter(path=fixtures.HOSTNAME).count(), 1)
 
     def test_malformed_rule_path_is_skipped(self):
         fixtures.lab_rule(self.platform, "broken", "lab-sys:system/ntp[")
@@ -87,13 +116,13 @@ class SchemaDiscoveryTest(TestCase):
         self.assertNotIn("lab-sys:system/ntp[", outcome.schema.path_status)
         self.assertEqual(outcome.schema.path_status[fixtures.NTP]["status"], STATUS.VERIFIED)
 
-    def test_gnmi_without_netconf_compiles_without_deviations(self):
-        # NETCONF stores the sources first; gNMI cannot fetch them.
+    def test_gnmi_without_netconf_compiles_from_stored_sources(self):
+        # NETCONF stores the sources first; gNMI cannot fetch them, so discovery uses the stored ones.
         fixtures.discover(self.devices[0], failing=("gnmi", "restconf"))
         yang_schema = fixtures.discover(self.devices[0], failing=("netconf", "restconf")).schema
         self.assertEqual(yang_schema.protocol, choices.ProtocolChoices.GNMI)
         self.assertIn("compiled without them", yang_schema.compile_log)
-        self.assertNotIn("lab-dev", {name for name, _, _ in yang_schema.module_keys})
+        self.assertEqual({name for name, _, _ in yang_schema.module_keys}, {"lab-types", "lab-sys", "lab-dev"})
 
     def test_no_protocol_answering_stores_nothing(self):
         outcome = fixtures.discover(self.devices[0], failing=("gnmi", "netconf", "restconf"))
@@ -108,6 +137,7 @@ class SchemaDiscoveryTest(TestCase):
         self.assertEqual(outcome.errors["gnmi"], "read failed")
         self.assertFalse(models.YangSchema.objects.exists())
         self.assertFalse(models.YangModule.objects.exists())
+        self.assertFalse(models.YangPath.objects.exists())
 
     def test_missing_import_is_recorded(self):
         sources = fixtures.lab_sources()
@@ -116,10 +146,25 @@ class SchemaDiscoveryTest(TestCase):
         self.assertEqual(yang_schema.compile_status, choices.CompileStatusChoices.MISSING_IMPORTS)
         self.assertEqual(yang_schema.missing_imports, ["lab-types"])
 
-    def test_same_revision_with_different_source_is_flagged(self):
+    def test_advertised_module_without_a_source_is_left_out(self):
+        yang_schema = fixtures.discover(self.devices[0], fixtures.lab_sources(**{"lab-tools": None})).schema
+        self.assertEqual(yang_schema.compile_status, choices.CompileStatusChoices.OK, yang_schema.compile_log)
+        self.assertEqual(yang_schema.missing_imports, [])
+        self.assertIn("1 advertised module without a source the device serves was left out", yang_schema.compile_log)
+        self.assertIn("`lab-tools`", yang_schema.compile_log)
+        self.assertTrue(yang_schema.paths.filter(path=fixtures.HOSTNAME).exists())
+
+    def test_known_revision_is_not_fetched_again(self):
         fixtures.discover(self.devices[0])
         changed = fixtures.lab_sources(fixtures.SYSTEM.replace("uint8", "uint16"))
         yang_schema = fixtures.discover(self.devices[1], changed).schema
+        self.assertEqual(models.YangModule.objects.filter(name="lab-sys").count(), 1)
+        self.assertNotIn("has the same revision", yang_schema.compile_log)
+
+    def test_force_flags_same_revision_with_different_source(self):
+        fixtures.discover(self.devices[0])
+        changed = fixtures.lab_sources(fixtures.SYSTEM.replace("uint8", "uint16"))
+        yang_schema = fixtures.discover(self.devices[1], changed, force=True).schema
         self.assertIn(
             "`lab-sys@2024-01-01` has the same revision as a stored module but a different source.",
             yang_schema.compile_log,

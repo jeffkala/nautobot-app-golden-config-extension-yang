@@ -25,6 +25,12 @@ menu_items = (
                         permissions=[f"{APP}.view_yangschema"],
                     ),
                     NavMenuItem(
+                        link=f"plugins:{APP}:yangpath_list",
+                        name="YANG Paths",
+                        weight=250,
+                        permissions=[f"{APP}.view_yangpath"],
+                    ),
+                    NavMenuItem(
                         link=f"plugins:{APP}:yangmodule_list",
                         name="YANG Modules",
                         weight=300,

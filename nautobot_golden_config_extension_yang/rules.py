@@ -56,8 +56,8 @@ def platform_paths(platform: Platform) -> list[str]:
     return sorted({path for rule in rules for path in rule_paths(rule)})
 
 
-def scope_paths(platform: Platform) -> list[str]:
-    """Return the paths discovery brings into scope for a platform: the catalog's paths plus its rules' paths."""
+def checked_paths(platform: Platform) -> list[str]:
+    """Return the paths discovery reads on a platform's devices: the catalog's paths plus its rules' paths."""
     return sorted(set(catalog_paths(platform.network_driver)) | set(platform_paths(platform)))
 
 

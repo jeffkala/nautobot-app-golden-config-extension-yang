@@ -54,3 +54,21 @@ class YangSchemaAPITest(  # pylint: disable=too-many-ancestors
 
     model = models.YangSchema
     choices_fields = ("protocol", "compile_status")
+
+
+class YangPathAPITest(  # pylint: disable=too-many-ancestors
+    DiscoveredAPITestMixin,
+    APIViewTestCases.GetObjectViewTestCase,
+    APIViewTestCases.ListObjectsViewTestCase,
+):
+    """YangPath API: read-only, because discovery replaces the rows."""
+
+    model = models.YangPath
+
+    def test_delete_is_not_allowed(self):
+        self.add_permissions("nautobot_golden_config_extension_yang.delete_yangpath")
+        detail_url = reverse(
+            "plugins-api:nautobot_golden_config_extension_yang-api:yangpath-detail",
+            kwargs={"pk": models.YangPath.objects.first().pk},
+        )
+        self.assertHttpStatus(self.client.delete(detail_url, **self.header), 405)

@@ -85,3 +85,20 @@ def reviewed_mappings(network_driver: str) -> tuple[ReviewedMapping, ...]:
         for control in yaml.safe_load(mapping_file.read_text())["controls"]
         if control.get("status") == "mapped"
     )
+
+
+SYNONYMS_DIR = Path(__file__).parent / "catalog" / "synonyms"
+
+
+@cache
+def synonyms(network_driver: str) -> dict[str, tuple[str, ...]]:
+    """Return the CLI-word synonyms shipped for `network_driver`, or none.
+
+    The file maps a word a CLI uses to the words its YANG nodes use instead, for example `logging: [log, syslog]`.
+    Keys and values are single lowercase words, because the finder splits hyphenated words before matching.
+    """
+    synonyms_file = SYNONYMS_DIR / f"{network_driver}.yml"
+    if not synonyms_file.is_file():
+        return {}
+    entries = yaml.safe_load(synonyms_file.read_text()).get("synonyms") or {}
+    return {str(word).lower(): tuple(str(other).lower() for other in others) for word, others in entries.items()}

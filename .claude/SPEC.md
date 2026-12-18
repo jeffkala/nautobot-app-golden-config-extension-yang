@@ -73,7 +73,7 @@ yang-adapters (plain Python, no Django)
 └── diff.py          structured diff helpers
 
 nautobot-app-golden-config-extension-yang (Nautobot 3.x app, min 3.3.0)
-├── models.py        YangSchema, YangModule
+├── models.py        YangSchema, YangModule, YangPath
 ├── jobs.py          Discover YANG Schemas (discovery + rule path verification)
 ├── dispatcher.py    GC custom dispatcher: get_config (structured backup), merge_config (push)
 ├── compliance.py    GC custom compliance (path selection, validation, normalized compare)
@@ -97,20 +97,26 @@ YangSchema
   protocols (JSON): each protocol tried at discovery and whether it answered
   protocol: gnmi | netconf | restconf — chosen for reads (gNMI, then NETCONF, then RESTCONF)
   modules (JSON): the chosen protocol's advertised inventory (name, revision, features,
-    deviations, in_scope, sha256 for in-scope modules)
-  fingerprint — hash of the inventory and in-scope sources
+    deviations; sha256 for modules with a stored source; ADR-0048)
+  fingerprint — hash of the inventory and the module sources
   compile_status: pending | ok | missing_imports | error, compile_log, missing_imports
   path_status (JSON): per rule path — status (verified | empty | error), node kind,
     leaf type, detail, checked at
   discovered_at, discovered_from (Device FK, nullable)
 
-YangModule   (in-scope sources only; app-managed storage, ADR-0003)
+YangModule   (every served module's source, deduplicated; app-managed storage, ADR-0003, ADR-0048)
   name, revision, namespace, organization (optional)
   sha256 — unique with name+revision; a same-revision content change is a second row
   source (text)
+
+YangPath     (light BaseModel, no change log; replaced by each discovery; ADR-0048)
+  yang_schema -> YangSchema (cascade), path (keyless canonical path, max 512)
+  unique together: (yang_schema, path)
+  kind, type, module (defining module), description
+  config paths only; about 4,500 rows per SR Linux release
 ```
 
-The protocol can be overridden per device in config context (`{"nautobot_golden_config_extension_yang": {"protocol": "netconf"}}`). Do not store the full compiled path tree in the database: compile it on demand from the stored sources and cache it (ADR-0029).
+The protocol can be overridden per device in config context (`{"nautobot_golden_config_extension_yang": {"protocol": "netconf"}}`). Config paths are stored as `YangPath` rows for search, validation and upgrade impact; the compiled libyang context is still built on demand from the stored sources and cached per process for validation (ADR-0048).
 
 ## 6. Workflows
 
@@ -273,7 +279,7 @@ Goal: turn benchmark recommendations into ComplianceFeatures and per-platform YA
 Rework of Phases 1–4 after the first UAT review. The app is unreleased, so initial migrations are rewritten.
 
 - **Done when:**
-  - The app's models are `YangSchema` and `YangModule`; SchemaSet, SchemaBinding, SchemaMember, ModuleAdoption, TrackedPath, YangPlatformSetting, YangRuleExtension and DriftAcceptance are gone.
+  - The app's models are `YangSchema` and `YangModule` (and `YangPath`, added by ADR-0048); SchemaSet, SchemaBinding, SchemaMember, ModuleAdoption, TrackedPath, YangPlatformSetting, YangRuleExtension and DriftAcceptance are gone.
   - The app's only job is "Discover YANG Schemas"; verification, validation, pack import and remediation run as described in sections 6.1, 6.7, 6.4 and 6.8.
   - YANG rules are JSON rules with released GC; nothing depends on GC #1185.
   - The drift report, coverage report and Create YANG Rule pages are gone; the CLI-to-Path Finder links to GC's rule form.

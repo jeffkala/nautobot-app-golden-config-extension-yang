@@ -28,28 +28,51 @@
     {% if impact %}
         <div class="card mb-3">
             <div class="card-header">
-                <strong>Catalog Controls</strong>: {{ impact.changed_controls|length }} of {{ impact.controls|length }} change from {{ impact.source }} to {{ impact.target }}
+                <strong>Rule Paths</strong>: {{ impact.changed_rule_paths|length }} of {{ impact.rule_paths|length }} change from {{ impact.source }} to {{ impact.target }}
             </div>
             <table class="table table-hover mb-0">
-                <thead><tr><th>Control</th><th>Path</th><th>Status</th><th>Changes</th></tr></thead>
+                <thead><tr><th>Path</th><th>Rules</th><th>Status</th><th>Changes</th></tr></thead>
                 <tbody>
-                    {% for control in impact.controls %}
+                    {% for entry in impact.rule_paths %}
                         <tr>
-                            <td>{{ control.entry.title }}</td>
-                            <td><code>{{ control.entry.path }}</code></td>
+                            <td><code>{{ entry.path }}</code></td>
+                            <td>{% for rule in entry.rules %}<div>{{ rule|hyperlinked_object }}</div>{% endfor %}</td>
                             <td>
-                                {% if control.status == "unchanged" %}<span class="badge bg-success">Unchanged</span>
-                                {% elif control.status == "removed" %}<span class="badge bg-danger">Removed</span>
-                                {% elif control.status == "added" %}<span class="badge bg-info">Added</span>
-                                {% elif control.status == "unsupported" %}<span class="badge bg-secondary">Not supported</span>
+                                {% if entry.status == "unchanged" %}<span class="badge bg-success">Unchanged</span>
+                                {% elif entry.status == "removed" %}<span class="badge bg-danger">Removed</span>
+                                {% elif entry.status == "added" %}<span class="badge bg-info">Added</span>
+                                {% elif entry.status == "unsupported" %}<span class="badge bg-secondary" title="Neither version has this config path">Not supported</span>
                                 {% else %}<span class="badge bg-warning text-dark">Changed</span>{% endif %}
                             </td>
                             <td>
-                                {% for change in control.changes %}
+                                {% for change in entry.changes %}
                                     <div><code>{{ change.path }}</code> {{ change.change }}{% if change.before or change.after %}: {{ change.before|placeholder }} → {{ change.after|placeholder }}{% endif %}</div>
                                 {% empty %}{{ None|placeholder }}{% endfor %}
                             </td>
                         </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="text-muted">This platform has no JSON compliance rules you may view.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="card mb-3">
+            <div class="card-header">
+                <strong>Other Changes in the Rules' Modules</strong>: config paths added, removed or changed in modules the rule paths use{% if impact.module_changes_capped %}; showing the first {{ impact.module_changes|length }} of {{ impact.module_change_count }}{% endif %}
+            </div>
+            <table class="table table-sm table-hover mb-0">
+                <thead><tr><th>Path</th><th>Change</th><th>Before</th><th>After</th></tr></thead>
+                <tbody>
+                    {% for change in impact.module_changes %}
+                        <tr>
+                            <td><code>{{ change.path }}</code></td>
+                            <td>{{ change.change }}</td>
+                            <td>{{ change.before|placeholder }}</td>
+                            <td>{{ change.after|placeholder }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="text-muted">None.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>

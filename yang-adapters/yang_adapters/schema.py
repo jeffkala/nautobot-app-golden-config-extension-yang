@@ -11,9 +11,6 @@ from dataclasses import dataclass, field
 
 import libyang
 
-from yang_adapters import paths as canonical_paths
-from yang_adapters.types import DiscoveredModule
-
 DATA_NODES = (libyang.SNode.CONTAINER, libyang.SNode.LIST, libyang.SNode.LEAF, libyang.SNode.LEAFLIST)
 _DEPENDENCY = re.compile(r"(?<![\w.-])(?:import|include)\s+([\w.-]+)\s*[{;]")
 # Comments and quoted strings (descriptions) are removed first so their text cannot look like an import.
@@ -38,13 +35,6 @@ def source_revision(source: str) -> str | None:
     """Return the newest `revision` date in a YANG source, or `None` when it has none."""
     text = re.sub(r"/\*.*?\*/|//[^\n]*", " ", source, flags=re.DOTALL)
     return max(_REVISION.findall(text), default=None)
-
-
-def scope_roots(catalog: Iterable[str], modules: Iterable[DiscoveredModule]) -> set[str]:
-    """Return the modules catalog paths name, plus the modules that deviate them (the scope roots)."""
-    roots = {segment.module for path in catalog for segment in canonical_paths.parse(path) if segment.module}
-    deviations = {module.name: module.deviations for module in modules}
-    return roots | {deviation for root in roots for deviation in deviations.get(root, ())}
 
 
 def dependencies(source: str) -> set[str]:
@@ -75,12 +65,14 @@ def closure(roots: Iterable[str], get_source: Callable[[str], str | None]) -> tu
 
 @dataclass(frozen=True)
 class PathInfo:
-    """One schema node: canonical path (no list keys), YANG keyword, config flag and leaf type."""
+    """One schema node: canonical path (no list keys), YANG keyword, config flag, leaf type, defining module and description."""
 
     path: str
     kind: str
     config: bool
     type: str | None = None
+    module: str = ""
+    description: str = ""
 
 
 @dataclass
@@ -172,7 +164,15 @@ def _path_info(node: libyang.SNode) -> PathInfo:
         typedef = node_type.typedef()
         basename = node_type.basename()
         leaf_type = basename if typedef is None else f"{typedef.name()} ({basename})"
-    return PathInfo(path="/".join(segments), kind=node.keyword(), config=not node.config_false(), type=leaf_type)
+    return PathInfo(
+        path="/".join(segments),
+        kind=node.keyword(),
+        config=not node.config_false(),
+        type=leaf_type,
+        module=node.module().name(),
+        # Descriptions are wrapped and indented in the source; one line reads and searches better.
+        description=" ".join((node.description() or "").split()),
+    )
 
 
 _SUBMODULE = re.compile(r"^\s*submodule\s", re.MULTILINE)
@@ -184,12 +184,6 @@ _DEFAULT_MISMATCH = re.compile(
     r'Invalid deviation deleting "default" property "([\w.-]+):([\w.-]+)" which does not match '
     r'the target\'s property value "\2"'
 )
-
-
-def module_paths(index: Mapping[str, "PathInfo"], module: str) -> dict[str, "PathInfo"]:
-    """Return the indexed paths that pass through a node of `module`, including nodes it augments in."""
-    marker = f"{module}:"
-    return {path: info for path, info in index.items() if path.startswith(marker) or f"/{marker}" in path}
 
 
 def is_submodule(source: str) -> bool:

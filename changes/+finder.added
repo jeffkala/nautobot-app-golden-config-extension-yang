@@ -1,1 +1,1 @@
-Added the CLI-to-Path Finder, which lists native and OpenConfig paths for a CLI line or keywords, ranked by reviewed mappings, verification and model family, and opens Golden Config's rule form for a chosen path.
+Added the CLI-to-Path Finder, opened from Golden Config's compliance rule list, which matches CLI lines against reviewed mappings and the names and descriptions of every config path, and opens Golden Config's rule form with the ticked paths.

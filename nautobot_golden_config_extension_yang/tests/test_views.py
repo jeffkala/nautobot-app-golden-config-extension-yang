@@ -37,7 +37,7 @@ class YangSchemaViewTest(DiscoveredViewTestMixin, *DISCOVERED_VIEW_TESTS):  # py
 
     model = models.YangSchema
 
-    def test_detail_lists_modules_in_scope_and_rule_paths(self):
+    def test_detail_lists_modules_and_rule_paths(self):
         self.add_permissions("nautobot_golden_config_extension_yang.view_yangschema")
         yang_schema = models.YangSchema.objects.get(software_version__version="26.7.2", device_type=None)
         response = self.client.get(yang_schema.get_absolute_url())
@@ -57,6 +57,8 @@ class YangSchemaViewTest(DiscoveredViewTestMixin, *DISCOVERED_VIEW_TESTS):  # py
         self.assertBodyContains(response, f'href="{yang_schema.get_absolute_url()}"')
         self.assertBodyContains(response, '<span class="badge bg-success">OK</span>')
         self.assertBodyContains(response, '<span class="badge bg-info">gNMI</span>')
+        # The platforms' schemas have two or three config paths; the device type schema has none.
+        self.assertEqual({row.path_count for row in response.context["table"].data}, {0, 2, 3})
 
 
 class YangModuleListTest(TestCase):
@@ -72,3 +74,16 @@ class YangModuleListTest(TestCase):
         self.assertEqual(len(response.context["table"].data), models.YangModule.objects.count())
         for module in response.context["table"].data:
             self.assertIn("source", module.get_deferred_fields())
+
+
+class YangPathViewTest(  # pylint: disable=too-many-ancestors
+    ViewTestCases.ListObjectsViewTestCase,
+    ViewTestCases.GetObjectViewTestCase,
+):
+    """YangPath list and detail views."""
+
+    model = models.YangPath
+
+    @classmethod
+    def setUpTestData(cls):
+        fixtures.create_schemas()

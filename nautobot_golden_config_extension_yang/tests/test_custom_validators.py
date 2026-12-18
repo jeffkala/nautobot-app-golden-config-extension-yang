@@ -50,7 +50,10 @@ class ComplianceRuleYangPathTest(TestCase):
 
     def test_path_errors_are_readable(self):
         cases = (
-            ("lab-sys:system/ntpp", "is not in the YANG schema of Lab OS - 1.0. Closest paths: `lab-sys:system/ntp`"),
+            (
+                "lab-sys:system/ntpp",
+                "is not a config path in the YANG schema of Lab OS - 1.0. Closest paths: `lab-sys:system/ntp`",
+            ),
             ("lab-sys:system/ntp/server/prefer", "List `server` in `lab-sys:system/ntp/server/prefer` needs keys"),
             ("not a path", ""),
         )

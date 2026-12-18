@@ -1,9 +1,13 @@
 """Views for nautobot_golden_config_extension_yang."""
 
 import uuid
+from urllib.parse import urlencode
 
+from django.core.paginator import Paginator
+from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from nautobot.apps.ui import (
     DataTablePanel,
     DistinctViewTab,
@@ -23,17 +27,15 @@ from nautobot.apps.views import (
 )
 from nautobot.dcim.models import SoftwareVersion
 from nautobot.dcim.views import SoftwareVersionUIViewSet
-from yang_adapters import paths, schema
 
 from nautobot_golden_config_extension_yang import choices, filters, forms, models, tables
 from nautobot_golden_config_extension_yang.api import serializers
 from nautobot_golden_config_extension_yang.reports import upgrade_impact
-from nautobot_golden_config_extension_yang.schema_index import path_tree, schema_index
 
-# Paths matched by a search are listed flat; beyond this many, the search should be narrowed.
-MAX_SEARCH_RESULTS = 500
+# The YANG tab lists a schema's config paths a page at a time.
+PATHS_PER_PAGE = 50
 PATH_COLUMNS = ["path", "status_label", "kind", "type", "detail"]
-MODULE_COLUMNS = ["name", "revision", "features", "deviations"]
+MODULE_COLUMNS = ["name", "revision", "source", "features", "deviations"]
 
 
 def path_rows(yang_schema: models.YangSchema) -> list[dict]:
@@ -53,16 +55,16 @@ def path_rows(yang_schema: models.YangSchema) -> list[dict]:
 
 
 def module_rows(yang_schema: models.YangSchema) -> list[dict]:
-    """Return the schema's in-scope modules as table rows."""
+    """Return the schema's module inventory as table rows, with whether discovery stored each module's source."""
     return [
         {
             "name": entry["name"],
             "revision": entry.get("revision", ""),
+            "source": "Stored" if "sha256" in entry else "—",
             "features": ", ".join(entry.get("features", ())),
             "deviations": ", ".join(entry.get("deviations", ())),
         }
         for entry in sorted(yang_schema.modules, key=lambda entry: entry["name"])
-        if "sha256" in entry
     ]
 
 
@@ -114,7 +116,9 @@ class YangModuleUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
 class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-ancestors,abstract-method
     """Views for YangSchema."""
 
-    queryset = models.YangSchema.objects.select_related("software_version__platform", "device_type", "discovered_from")
+    queryset = models.YangSchema.objects.select_related(
+        "software_version__platform", "device_type", "discovered_from"
+    ).annotate(path_count=Count("paths"))
     filterset_class = filters.YangSchemaFilterSet
     filterset_form_class = forms.YangSchemaFilterForm
     serializer_class = serializers.YangSchemaSerializer
@@ -140,10 +144,10 @@ class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
             DataTablePanel(
                 weight=100,
                 section=SectionChoices.RIGHT_HALF,
-                label="Modules in Scope",
+                label="Modules",
                 context_data_key="module_rows",
                 columns=MODULE_COLUMNS,
-                column_headers=["Module", "Revision", "Features", "Deviations"],
+                column_headers=["Module", "Revision", "Source", "Features", "Deviations"],
             ),
             DataTablePanel(
                 weight=200,
@@ -180,14 +184,35 @@ class YangSchemaUIViewSet(DiscoveredObjectViewSet):  # pylint: disable=too-many-
         return context
 
 
+class YangPathUIViewSet(ObjectListViewMixin, ObjectDetailViewMixin):  # pylint: disable=abstract-method
+    """The config paths discovery stored; read-only, because discovery replaces the rows."""
+
+    queryset = models.YangPath.objects.select_related("yang_schema__software_version", "yang_schema__device_type")
+    filterset_class = filters.YangPathFilterSet
+    filterset_form_class = forms.YangPathFilterForm
+    serializer_class = serializers.YangPathSerializer
+    table_class = tables.YangPathTable
+    action_buttons = ("export",)
+
+    object_detail_content = ObjectDetailContent(
+        panels=[
+            ObjectFieldsPanel(
+                weight=100,
+                section=SectionChoices.FULL_WIDTH,
+                fields=["path", "kind", "type", "module", "description", "yang_schema"],
+            ),
+        ]
+    )
+
+
 class SoftwareVersionYangView(ObjectView):
-    """The YANG tab of a Software Version: its schemas, rule path status and path browser."""
+    """The YANG tab of a Software Version: its schemas, rule path status, and its config paths."""
 
     queryset = SoftwareVersion.objects.all()
     template_name = "nautobot_golden_config_extension_yang/softwareversion_yang.html"
 
     def get_extra_context(self, request, instance):
-        """Add the version's schemas, and the rule paths and the path browser of the selected one."""
+        """Add the version's schemas, and the rule paths and a page of config paths of the selected one."""
         context = super().get_extra_context(request, instance)
         context["can_view_schemas"] = request.user.has_perm("nautobot_golden_config_extension_yang.view_yangschema")
         yang_schemas = list(
@@ -211,26 +236,23 @@ class SoftwareVersionYangView(ObjectView):
         if selected is None:
             return context
         context["path_rows"] = path_rows(selected)
-        context["module_count"] = len(selected.modules)
-        context["in_scope_count"] = len(selected.module_keys)
-        index = schema_index(selected)
+        config_paths = selected.paths.order_by("path")
         if context["path_search"]:
-            matches = sorted(path for path in index if context["path_search"] in path)
-            context["path_matches"] = [index[path] for path in matches[:MAX_SEARCH_RESULTS]]
-            context["path_match_count"] = len(matches)
-        else:
-            # Browse the modules the rule and catalog paths start in, not every module the schema compiles.
-            roots = set()
-            for path in selected.path_status:
-                try:
-                    roots.add(paths.parse(path)[0].module)
-                except paths.PathError:
-                    continue
-            browsed = {}
-            for name in sorted(roots):
-                browsed.update(schema.module_paths(index, name))
-            context["browsed_modules"] = sorted(roots)
-            context["path_tree"] = path_tree(browsed)
+            search = context["path_search"]
+            config_paths = config_paths.filter(Q(path__icontains=search) | Q(description__icontains=search))
+        page = Paginator(config_paths, PATHS_PER_PAGE).get_page(request.GET.get("page"))
+        query = {"tab": "yang", "schema": selected.pk, "path": context["path_search"]}
+        context.update(
+            {
+                "paths_page": page,
+                "previous_page_query": urlencode({**query, "page": page.previous_page_number()})
+                if page.has_previous()
+                else "",
+                "next_page_query": urlencode({**query, "page": page.next_page_number()}) if page.has_next() else "",
+                "path_list_url": f"{reverse('plugins:nautobot_golden_config_extension_yang:yangpath_list')}?"
+                + urlencode({"yang_schema": selected.pk}),
+            }
+        )
         return context
 
 

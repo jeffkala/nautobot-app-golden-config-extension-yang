@@ -42,7 +42,7 @@
             </div>
         {% else %}
             <div class="card-body text-muted">
-                This version has no YANG schema yet. Run the <em>Discover YANG Schemas</em> job for one of its devices.
+                This version has no YANG schema yet. Use the <em>Discover YANG Schema</em> button on this page, or run the <em>Discover YANG Schemas</em> job for one of its devices.
             </div>
         {% endif %}
     </div>
@@ -51,7 +51,7 @@
         <div class="card mb-3">
             <div class="card-header">
                 <strong>Rule Paths</strong>
-                <span class="text-muted">— what discovery read on {{ selected.discovered_from|placeholder }}; {{ in_scope_count }} of {{ module_count }} modules are in scope</span>
+                <span class="text-muted">— what discovery read on {{ selected.discovered_from|placeholder }}</span>
             </div>
             <table class="table table-hover table-sm mb-0">
                 <thead><tr><th>Path</th><th>Status</th><th>Kind</th><th>Type</th><th>Detail</th></tr></thead>
@@ -73,39 +73,43 @@
 
         <div class="card mb-3">
             <div class="card-header d-flex justify-content-between align-items-center">
-                <strong>Paths</strong>
+                <span>
+                    <strong>Config Paths</strong>
+                    <span class="text-muted">— {{ paths_page.paginator.count }} path{{ paths_page.paginator.count|pluralize }}{% if path_search %} contain <code>{{ path_search }}</code> in the path or description{% endif %}</span>
+                </span>
                 <form method="get" class="d-flex gap-2">
                     <input type="hidden" name="tab" value="yang">
                     <input type="hidden" name="schema" value="{{ selected.pk }}">
-                    <input type="search" name="path" value="{{ path_search }}" class="form-control form-control-sm" placeholder="Path contains" aria-label="Search paths">
+                    <input type="search" name="path" value="{{ path_search }}" class="form-control form-control-sm" placeholder="Path or description contains" aria-label="Search paths">
                     <button type="submit" class="btn btn-sm btn-primary">Search</button>
+                    <a class="btn btn-sm btn-outline-secondary" href="{{ path_list_url }}">Open in YANG Paths</a>
                 </form>
             </div>
-            <div class="card-body">
-                {% if path_search %}
-                    <p class="text-muted">
-                        {{ path_match_count }} path{{ path_match_count|pluralize }} contain <code>{{ path_search }}</code>{% if path_match_count > path_matches|length %}; showing the first {{ path_matches|length }}{% endif %}.
-                    </p>
-                    <table class="table table-sm table-hover">
-                        <thead><tr><th>Path</th><th>Kind</th><th>Type</th><th>Config</th></tr></thead>
-                        <tbody>
-                            {% for info in path_matches %}
-                                <tr>
-                                    <td><code>{{ info.path }}</code></td>
-                                    <td>{{ info.kind }}</td>
-                                    <td>{{ info.type|placeholder }}</td>
-                                    <td>{{ info.config|render_boolean }}</td>
-                                </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                {% elif path_tree %}
-                    <p class="text-muted">Paths of the modules the rule paths use: {{ browsed_modules|join:", " }}. Search to find paths in the other in-scope modules.</p>
-                    {% include "nautobot_golden_config_extension_yang/inc/path_tree.html" with nodes=path_tree %}
-                {% else %}
-                    <p class="text-muted mb-0">Search the paths of this schema.</p>
-                {% endif %}
-            </div>
+            <table class="table table-sm table-hover mb-0">
+                <thead><tr><th>Path</th><th>Kind</th><th>Type</th><th>Module</th><th>Description</th></tr></thead>
+                <tbody>
+                    {% for yang_path in paths_page %}
+                        <tr>
+                            <td><code>{{ yang_path.path }}</code></td>
+                            <td>{{ yang_path.kind }}</td>
+                            <td>{{ yang_path.type|placeholder }}</td>
+                            <td>{{ yang_path.module }}</td>
+                            <td class="text-wrap">{{ yang_path.description|placeholder }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="5" class="text-muted">{% if path_search %}No config path contains <code>{{ path_search }}</code>.{% else %}No config paths stored. Run discovery again to store them.{% endif %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% if paths_page.has_other_pages %}
+                <div class="card-footer d-flex justify-content-between align-items-center">
+                    <span class="text-muted">Page {{ paths_page.number }} of {{ paths_page.paginator.num_pages }}</span>
+                    <span>
+                        {% if previous_page_query %}<a class="btn btn-sm btn-outline-secondary" href="?{{ previous_page_query }}">Previous</a>{% endif %}
+                        {% if next_page_query %}<a class="btn btn-sm btn-outline-secondary" href="?{{ next_page_query }}">Next</a>{% endif %}
+                    </span>
+                </div>
+            {% endif %}
         </div>
     {% endif %}
 {% endblock content %}

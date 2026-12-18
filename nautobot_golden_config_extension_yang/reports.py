@@ -1,4 +1,4 @@
-"""Upgrade impact between two YANG schemas, and pre-flight of intended data against a target schema."""
+"""Upgrade impact between two YANG schemas, and pre-flight of intended data against a target schema (ADR-0048)."""
 
 import json
 from dataclasses import dataclass, field
@@ -8,23 +8,24 @@ from nautobot_golden_config.choices import ComplianceRuleConfigTypeChoice
 from nautobot_golden_config.models import ComplianceRule, GoldenConfig
 from yang_adapters import normalize, paths, schema
 
-from nautobot_golden_config_extension_yang.catalog import CatalogEntry, catalog_entries
 from nautobot_golden_config_extension_yang.compiled import using_schema
-from nautobot_golden_config_extension_yang.finder import keyless
+from nautobot_golden_config_extension_yang.finder import path_modules
 from nautobot_golden_config_extension_yang.models import YangSchema
 from nautobot_golden_config_extension_yang.rules import rule_paths
-from nautobot_golden_config_extension_yang.schema_index import schema_index
 
 # Pre-flight compiles each device's intended data against the target; beyond this many devices the page would time
 # out, so the report checks the first ones by name and says how many it left out.
 MAX_PREFLIGHT_DEVICES = 50
+# A new release can add hundreds of paths to a module the rules use; the report lists the first ones by path.
+MAX_MODULE_CHANGES = 200
 
 
 @dataclass
-class ControlImpact:
-    """How one catalog control's path changes between the two schemas."""
+class RulePathImpact:
+    """How one path the platform's rules check changes between the two schemas."""
 
-    entry: CatalogEntry
+    path: str  # Without list keys.
+    rules: list
     status: str  # "unchanged" | "removed" | "added" | "changed" | "unsupported"
     changes: list[schema.SchemaChange] = field(default_factory=list)
 
@@ -44,17 +45,32 @@ class UpgradeImpact:  # pylint: disable=too-many-instance-attributes
 
     source: YangSchema
     target: YangSchema
-    controls: list[ControlImpact]
+    rule_paths: list[RulePathImpact]
+    module_changes: list[schema.SchemaChange]
+    module_change_count: int
     new_deviations: dict[str, list[str]]
     conflicting_modules: list[tuple[str, str]]
-    affected_rules: list
     preflight: list[DevicePreflight]
     device_count: int = 0
 
     @property
-    def changed_controls(self) -> list[ControlImpact]:
-        """Controls whose path changes between the two schemas."""
-        return [control for control in self.controls if control.status != "unchanged"]
+    def changed_rule_paths(self) -> list[RulePathImpact]:
+        """Rule paths that change between the two schemas."""
+        return [entry for entry in self.rule_paths if entry.status != "unchanged"]
+
+    @property
+    def affected_rules(self) -> list:
+        """The rules that check a changed path, each once."""
+        rules = {}
+        for entry in self.changed_rule_paths:
+            for rule in entry.rules:
+                rules.setdefault(rule.pk, rule)
+        return list(rules.values())
+
+    @property
+    def module_changes_capped(self) -> bool:
+        """Whether more paths changed in the rules' modules than the report lists."""
+        return self.module_change_count > len(self.module_changes)
 
     @property
     def preflight_capped(self) -> bool:
@@ -71,20 +87,41 @@ def _under(path: str, prefix: str) -> bool:
     return path == prefix or path.startswith(prefix + "/")
 
 
-def _control_impact(entry: CatalogEntry, old: dict, new: dict, changes: list[schema.SchemaChange]) -> ControlImpact:
-    in_old, in_new = entry.path in old, entry.path in new
-    related = [change for change in changes if _under(change.path, entry.path)]
+def _rule_path_impact(path: str, rules: list, old: dict, new: dict, changes) -> RulePathImpact:
+    in_old, in_new = path in old, path in new
+    related = [change for change in changes if _under(change.path, path)]
     if not in_old and not in_new:
-        return ControlImpact(entry, "unsupported")
+        return RulePathImpact(path, rules, "unsupported")
     if in_old and not in_new:
-        return ControlImpact(entry, "removed", related)
+        return RulePathImpact(path, rules, "removed", related)
     if in_new and not in_old:
-        return ControlImpact(entry, "added", related)
-    return ControlImpact(entry, "changed" if related else "unchanged", related)
+        return RulePathImpact(path, rules, "added", related)
+    return RulePathImpact(path, rules, "changed" if related else "unchanged", related)
+
+
+def _rules_by_path(source: YangSchema, user) -> dict[str, list]:
+    """Map each path the platform's JSON rules check (without list keys) to those rules; malformed paths are skipped."""
+    rules = (
+        ComplianceRule.objects.restrict(user, "view")
+        .filter(platform=source.software_version.platform_id, config_type=ComplianceRuleConfigTypeChoice.TYPE_JSON)
+        .select_related("feature", "platform")
+        .order_by("feature__name")
+    )
+    by_path: dict[str, list] = {}
+    for rule in rules:
+        for path in rule_paths(rule):
+            try:
+                key = paths.keyless(path)
+            except paths.PathError:
+                continue
+            by_path.setdefault(key, [])
+            if rule not in by_path[key]:
+                by_path[key].append(rule)
+    return dict(sorted(by_path.items()))
 
 
 def module_differences(source: YangSchema, target: YangSchema) -> tuple[dict[str, list[str]], list[tuple[str, str]]]:
-    """Return the deviations new in `target`, and in-scope modules whose revision is unchanged but whose source differs."""
+    """Return the deviations new in `target`, and modules whose revision is unchanged but whose source differs."""
     old = {entry["name"]: entry for entry in source.modules}
     new = {entry["name"]: entry for entry in target.modules}
     new_deviations = {}
@@ -101,21 +138,6 @@ def module_differences(source: YangSchema, target: YangSchema) -> tuple[dict[str
         and entry["sha256"] != old[name]["sha256"]
     ]
     return new_deviations, conflicting
-
-
-def _affected_rules(source: YangSchema, changed_paths: list[str], user) -> list:
-    """Return the JSON rules on the source's platform whose path is above or below a changed path."""
-    rules = (
-        ComplianceRule.objects.restrict(user, "view")
-        .filter(platform=source.software_version.platform_id, config_type=ComplianceRuleConfigTypeChoice.TYPE_JSON)
-        .select_related("feature", "platform")
-    )
-    affected = []
-    for rule in rules:
-        rule_keyless = [keyless(path) for path in rule_paths(rule)]
-        if any(_under(changed, path) or _under(path, changed) for path in rule_keyless for changed in changed_paths):
-            affected.append(rule)
-    return affected
 
 
 def preflight(devices, target: YangSchema, user) -> list[DevicePreflight]:
@@ -152,26 +174,33 @@ def preflight(devices, target: YangSchema, user) -> list[DevicePreflight]:
 
 
 def upgrade_impact(source: YangSchema, target: YangSchema, user) -> UpgradeImpact:
-    """Compare the catalog's paths, deviations and module sources of two schemas, and pre-flight the source's devices.
+    """Compare two schemas for an upgrade, and pre-flight the source's devices against the target.
 
-    Rules, devices and intended data are limited to what `user` may view; pre-flight checks at most
+    The report covers the rule paths, other changes in the rules' modules, new deviations and same-revision source
+    changes. Rules, devices and intended data are limited to what `user` may view; pre-flight checks at most
     `MAX_PREFLIGHT_DEVICES` devices.
     """
-    entries = catalog_entries(source.software_version.platform.network_driver)
-    prefixes = [entry.path for entry in entries]
-    old = {path: info for path, info in schema_index(source).items() if any(_under(path, p) for p in prefixes)}
-    new = {path: info for path, info in schema_index(target).items() if any(_under(path, p) for p in prefixes)}
+    old, new = source.path_index(), target.path_index()
     changes = schema.compare(old, new)
+    by_path = _rules_by_path(source, user)
+    rule_path_list = list(by_path)
+    used = {module for path in rule_path_list for module in path_modules(path)}
+    module_changes = [
+        change
+        for change in changes
+        if not any(_under(change.path, path) for path in rule_path_list) and path_modules(change.path) & used
+    ]
     new_deviations, conflicting = module_differences(source, target)
     devices = Device.objects.restrict(user, "view").filter(software_version=source.software_version_id)
     checked = list(devices.only("pk", "name").order_by("name")[:MAX_PREFLIGHT_DEVICES])
     return UpgradeImpact(
         source=source,
         target=target,
-        controls=[_control_impact(entry, old, new, changes) for entry in entries],
+        rule_paths=[_rule_path_impact(path, rules, old, new, changes) for path, rules in by_path.items()],
+        module_changes=module_changes[:MAX_MODULE_CHANGES],
+        module_change_count=len(module_changes),
         new_deviations=new_deviations,
         conflicting_modules=conflicting,
-        affected_rules=_affected_rules(source, [change.path for change in changes], user),
         preflight=preflight(checked, target, user),
         device_count=devices.count(),
     )

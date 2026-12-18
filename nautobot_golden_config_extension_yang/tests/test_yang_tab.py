@@ -13,7 +13,6 @@ from nautobot_golden_config_extension_yang.tests import fixtures
 APP = "plugins:nautobot_golden_config_extension_yang"
 
 
-@mock.patch("nautobot_golden_config_extension_yang.reports.catalog_entries", return_value=fixtures.CATALOG_ENTRIES)
 class YangTabTest(TestCase):
     """Release 1.0 discovered from `lab0`; 2.0, which adds `login-banner`, from `lab1`."""
 
@@ -36,40 +35,52 @@ class YangTabTest(TestCase):
         url = reverse(f"{APP}:softwareversion_yang", kwargs={"pk": (version or self.old_version).pk})
         return self.client.get(url, {"tab": "yang", **params})
 
-    def test_tab_lists_the_schema_rule_paths_and_path_tree(self, _entries):
+    def test_tab_lists_the_rule_paths_and_config_paths(self):
         response = self.tab()
         self.assertHttpStatus(response, 200)
         content = response.content.decode()
         self.assertIn(f"<code>{fixtures.BANNER}</code>", content)
         self.assertIn("Not in schema", content)
-        self.assertIn("<code>lab-sys:system</code>", content)
-        self.assertIn("<code>hostname</code>", content)
+        self.assertIn(f"<code>{fixtures.HOSTNAME}</code>", content)
+        self.assertIn("name (string)", content)
+        self.assertIn(f"yang_schema={self.old_schema.pk}", content)
 
-    def test_tab_is_linked_from_the_software_version(self, _entries):
+    def test_tab_is_linked_from_the_software_version(self):
         response = self.client.get(self.old_version.get_absolute_url())
         self.assertBodyContains(response, reverse(f"{APP}:softwareversion_yang", kwargs={"pk": self.old_version.pk}))
 
-    def test_version_without_schema_says_to_run_discovery(self, _entries):
+    def test_version_without_schema_says_to_run_discovery(self):
         version = SoftwareVersion.objects.create(platform=self.platform, version="3.0", status=self.old_version.status)
-        self.assertBodyContains(self.tab(version), "This version has no YANG schema yet.")
+        self.assertBodyContains(
+            self.tab(version), "This version has no YANG schema yet. Use the <em>Discover YANG Schema</em>"
+        )
 
-    def test_path_search(self, _entries):
+    def test_path_search_matches_paths_and_descriptions(self):
         content = self.tab(path="hostname").content.decode()
         self.assertIn("1 path contain", content)
         self.assertIn(fixtures.HOSTNAME, content)
+        self.assertIn("lab-sys:system/ntp/server/prefer", self.tab(path="reachable").content.decode())
 
-    def test_rule_path_status_is_a_badge(self, _entries):
+    def test_config_paths_are_paged(self):
+        with mock.patch("nautobot_golden_config_extension_yang.views.PATHS_PER_PAGE", 2):
+            response = self.tab(page=2)
+        page = response.context["paths_page"]
+        self.assertEqual(page.number, 2)
+        self.assertBodyContains(response, f"Page 2 of {page.paginator.num_pages}")
+        self.assertIn("page=1", response.context["previous_page_query"])
+
+    def test_rule_path_status_is_a_badge(self):
         self.assertBodyContains(
             self.tab(), '<span class="badge bg-danger" title="The software version does not have this path">'
         )
 
-    def test_tab_says_when_the_user_may_not_view_schemas(self, _entries):
+    def test_tab_says_when_the_user_may_not_view_schemas(self):
         self.remove_permissions("nautobot_golden_config_extension_yang.view_yangschema")
         response = self.tab()
         self.assertBodyContains(response, "You do not have permission to view YANG schemas.")
         self.assertNotIn("This version has no YANG schema yet.", response.content.decode())
 
-    def test_upgrade_impact_page_renders_the_report(self, _entries):
+    def test_upgrade_impact_page_renders_the_report(self):
         self.add_permissions("dcim.view_device", "nautobot_golden_config.view_compliancerule")
         url = reverse(f"{APP}:yangschema_upgrade_impact", kwargs={"pk": self.old_schema.pk})
         response = self.client.get(url, {"tab": "upgrade_impact", "target": self.new_schema.pk})
@@ -78,13 +89,13 @@ class YangTabTest(TestCase):
         self.assertBodyContains(response, self.rules["system"].get_absolute_url())
         self.assertBodyContains(response, "No intended data")
 
-    def test_upgrade_impact_says_when_preflight_is_capped(self, _entries):
+    def test_upgrade_impact_says_when_preflight_is_capped(self):
         self.add_permissions("dcim.view_device")
         url = reverse(f"{APP}:yangschema_upgrade_impact", kwargs={"pk": self.new_schema.pk})
         with mock.patch("nautobot_golden_config_extension_yang.reports.MAX_PREFLIGHT_DEVICES", 1):
             response = self.client.get(url, {"tab": "upgrade_impact", "target": self.old_schema.pk})
         self.assertBodyContains(response, "the first 1 of 2 devices, by name,")
 
-    def test_upgrade_impact_with_malformed_target_is_not_found(self, _entries):
+    def test_upgrade_impact_with_malformed_target_is_not_found(self):
         url = reverse(f"{APP}:yangschema_upgrade_impact", kwargs={"pk": self.old_schema.pk})
         self.assertHttpStatus(self.client.get(url, {"tab": "upgrade_impact", "target": "nope"}), 404)

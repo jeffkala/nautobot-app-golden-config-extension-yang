@@ -1,8 +1,12 @@
 """Compile YANG schemas, with a process-wide cache for backups, compliance and remediation.
 
-Compiling the SR Linux catalog scope takes about a second, and Golden Config computes compliance once per rule
-per device, so each schema is compiled once per process. A libyang context is not safe for concurrent use,
+Compiling a whole SR Linux release takes about a second and a half, and Golden Config computes compliance once
+per rule per device, so each schema is compiled once per process. A libyang context is not safe for concurrent use,
 and Nornir runs devices in threads, so each cached schema is used by one thread at a time.
+
+Nautobot's caching guidance asks for Django's cache instead of in-process caches. A libyang context is a C object
+that cannot be stored there, so this cache is the documented exception (ADR-0048): entries are keyed by the schema's
+primary key and fingerprint, which changes with any module or source, so they cannot go stale.
 """
 
 import threading
@@ -19,8 +23,8 @@ MAX_CACHED = 4
 
 
 def compile_schema(yang_schema: YangSchema) -> CompiledSchema:
-    """Compile a schema's stored in-scope sources with the features the device reported."""
-    sources = {module.name: module.source for module in yang_schema.in_scope_modules()}
+    """Compile every stored source of a schema with the features the device reported."""
+    sources = {module.name: module.source for module in yang_schema.source_modules()}
     return schema.compile_modules(sources, dict.fromkeys(sources, yang_schema.features))
 
 

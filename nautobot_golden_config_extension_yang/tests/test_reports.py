@@ -1,4 +1,4 @@
-"""Test the upgrade impact report: control changes, module differences, affected rules and pre-flight."""
+"""Test the upgrade impact report: rule path changes, other changes in the rules' modules, and pre-flight."""
 
 import json
 from unittest import mock
@@ -11,7 +11,6 @@ from nautobot_golden_config_extension_yang import compiled, models, reports
 from nautobot_golden_config_extension_yang.tests import fixtures
 
 
-@mock.patch("nautobot_golden_config_extension_yang.reports.catalog_entries", return_value=fixtures.CATALOG_ENTRIES)
 class UpgradeImpactTest(TestCase):
     """Release 1.0 runs on `lab0`; 2.0, which adds `login-banner`, runs on `lab1` and `lab2`."""
 
@@ -33,38 +32,55 @@ class UpgradeImpactTest(TestCase):
             "dcim.view_device", "nautobot_golden_config.view_compliancerule", "nautobot_golden_config.view_goldenconfig"
         )
 
-    def test_lists_control_changes_affected_rules_and_preflight(self, _entries):
+    def test_lists_rule_path_changes_affected_rules_and_preflight(self):
         self.view_all()
         GoldenConfig.objects.create(
             device=self.devices[0], intended_config=json.dumps({fixtures.NTP: {"lab-sys:ntp": {"servers": []}}})
         )
+        # A rule on a node the deviation removes in both releases.
+        key_id = fixtures.lab_rule(self.platform, "key-id", "lab-sys:system/ntp/server[address=192.0.2.1]/key-id")
         impact = reports.upgrade_impact(self.old_schema, self.new_schema, self.user)
         self.assertEqual(
-            {control.entry.path: control.status for control in impact.controls},
+            {entry.path: entry.status for entry in impact.rule_paths},
             {
+                fixtures.AAA: "unchanged",
+                fixtures.ACL: "unchanged",
                 fixtures.HOSTNAME: "unchanged",
                 fixtures.BANNER: "added",
                 fixtures.NTP: "unchanged",
-                # The deviation removes key-id in both releases.
                 "lab-sys:system/ntp/server/key-id": "unsupported",
             },
         )
-        self.assertEqual(impact.affected_rules, [self.rules["system"]])
+        self.assertEqual(impact.affected_rules, [self.rules["system"], key_id])
+        self.assertEqual(impact.module_changes, [])
         (result,) = impact.preflight
         self.assertEqual(result.device, self.devices[0])
         self.assertIn(f"`{fixtures.NTP}`", result.errors[0])
         self.assertEqual(impact.failing_devices, [result])
         self.assertFalse(impact.preflight_capped)
 
-    def test_malformed_rule_path_does_not_break_the_report(self, _entries):
+    def test_malformed_rule_path_does_not_break_the_report(self):
         self.view_all()
         # Created without validation, as a rule saved before the validator existed would be.
         broken = fixtures.lab_rule(self.platform, "broken", "lab-sys:system/ntp[")
         impact = reports.upgrade_impact(self.old_schema, self.new_schema, self.user)
         self.assertNotIn(broken, impact.affected_rules)
+        self.assertNotIn("lab-sys:system/ntp[", {entry.path for entry in impact.rule_paths})
         self.assertIn(self.rules["system"], impact.affected_rules)
 
-    def test_only_what_the_user_may_view_is_reported(self, _entries):
+    def test_changes_outside_rule_paths_in_the_rules_modules_are_listed(self):
+        self.view_all()
+        self.rules["system"].delete()
+        impact = reports.upgrade_impact(self.old_schema, self.new_schema, self.user)
+        self.assertEqual(
+            [(change.path, change.change) for change in impact.module_changes], [(fixtures.BANNER, "added")]
+        )
+        self.assertEqual(impact.module_change_count, 1)
+        self.assertFalse(impact.module_changes_capped)
+        with mock.patch.object(reports, "MAX_MODULE_CHANGES", 0):
+            self.assertTrue(reports.upgrade_impact(self.old_schema, self.new_schema, self.user).module_changes_capped)
+
+    def test_only_what_the_user_may_view_is_reported(self):
         self.add_permissions("dcim.view_device", constraints={"name": "lab1"})
         GoldenConfig.objects.create(device=self.devices[1], intended_config="{}")
         impact = reports.upgrade_impact(self.new_schema, self.old_schema, self.user)
@@ -74,7 +90,7 @@ class UpgradeImpactTest(TestCase):
         self.assertEqual(impact.affected_rules, [])
         self.assertTrue(impact.preflight[0].no_intended)
 
-    def test_preflight_checks_at_most_the_cap_and_counts_the_rest(self, _entries):
+    def test_preflight_checks_at_most_the_cap_and_counts_the_rest(self):
         self.view_all()
         with mock.patch.object(reports, "MAX_PREFLIGHT_DEVICES", 1):
             impact = reports.upgrade_impact(self.new_schema, self.old_schema, self.user)
@@ -82,7 +98,7 @@ class UpgradeImpactTest(TestCase):
         self.assertEqual(impact.device_count, 2)
         self.assertTrue(impact.preflight_capped)
 
-    def test_preflight_result_per_intended_configuration(self, _entries):
+    def test_preflight_result_per_intended_configuration(self):
         self.view_all()
         device = self.devices[0]
         cases = (

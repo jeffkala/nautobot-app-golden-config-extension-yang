@@ -11,6 +11,7 @@ app_name = "nautobot_golden_config_extension_yang"
 router = NautobotUIViewSetRouter()
 router.register("yang-modules", views.YangModuleUIViewSet)
 router.register("yang-schemas", views.YangSchemaUIViewSet)
+router.register("yang-paths", views.YangPathUIViewSet)
 
 urlpatterns = [
     path(

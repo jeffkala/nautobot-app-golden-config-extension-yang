@@ -68,3 +68,26 @@ class YangSchemaFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disab
                 self.assertQuerysetEqualAndNotEmpty(
                     self.filterset({"has_device_type": value}, self.queryset).qs, expected
                 )
+
+
+class YangPathFilterTestCase(FilterTestCases.FilterTestCase):  # pylint: disable=too-many-ancestors
+    """YangPath filters."""
+
+    queryset = models.YangPath.objects.all()
+    filterset = filters.YangPathFilterSet
+    generic_filter_tests = (
+        ("path",),
+        ("kind",),
+        ("yang_schema", "yang_schema__id"),
+        ("software_version", "yang_schema__software_version__id"),
+        ("platform", "yang_schema__software_version__platform__name"),
+    )
+
+    @classmethod
+    def setUpTestData(cls):
+        fixtures.create_schemas()
+
+    def test_q_searches_paths_and_descriptions(self):
+        for value, count in (("name1", 1), ("Name 2 of", 1), ("srl_nokia-system:system", 7), ("no-such", 0)):
+            with self.subTest(value=value):
+                self.assertEqual(self.filterset({"q": value}, self.queryset).qs.count(), count)

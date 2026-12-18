@@ -2,33 +2,39 @@
 {% load form_helpers %}
 
 {% block content %}
-    <div class="card mb-3">
-        <div class="card-body">
-            <p class="text-muted">Enter an SR Linux CLI line or a few keywords. Reviewed mappings come from controls proven on the lab; schema search covers every path of the platform's YANG schemas. Native and OpenConfig paths are listed side by side. <strong>Create rule</strong> opens Golden Config's rule form with the path filled in.</p>
-            <form method="get">
+    <form method="get">
+        <div class="card mb-3">
+            <div class="card-body">
+                <p class="text-muted">Enter the CLI lines that configure what the rule should check, one per line. Each line is matched against reviewed mappings proven on the lab, and against the names and descriptions of every config path of the platform's YANG schemas. Tick the paths the rule should check, then <strong>Continue</strong> to Golden Config's rule form with them filled in.</p>
                 {% render_field form.platform %}
-                {% render_field form.q %}
-                <button type="submit" class="btn btn-primary">Find paths</button>
-            </form>
+                {% render_field form.feature %}
+                {% render_field form.lines %}
+                <button type="submit" name="action" value="find" class="btn btn-primary">Find paths</button>
+            </div>
         </div>
-    </div>
-    {% if searched %}
-        {% if not has_schema %}
-            <div class="alert alert-warning">{{ platform }} has no YANG schema yet, so only reviewed mappings are searched. Run <strong>Discover YANG Schemas</strong> for one of its devices to search its schema.</div>
+        {% if searched %}
+            {% if not schemas %}
+                <div class="alert alert-warning">{{ platform }} has no YANG schema yet, so only reviewed mappings are searched. Discover one of its software versions to search its paths.</div>
+            {% endif %}
+            {% for group in groups %}
+                <div class="card mb-3">
+                    <div class="card-header"><strong>{{ group.line }}</strong> <span class="text-muted">({{ group.rows|length }})</span></div>
+                    {% include "nautobot_golden_config_extension_yang/inc/path_matches.html" with rows=group.rows %}
+                </div>
+            {% endfor %}
+            {% for path in kept %}
+                <input type="hidden" name="path" value="{{ path }}">
+            {% endfor %}
+            <div class="card mb-3">
+                <div class="card-body d-flex justify-content-between align-items-center">
+                    <span class="text-muted">{% if kept %}{{ kept|length }} ticked path{{ kept|pluralize }} from an earlier search {{ kept|length|pluralize:"is,are" }} kept. {% endif %}Golden Config saves the rule; the app checks its paths when you save it.</span>
+                    {% if perms.nautobot_golden_config.add_compliancerule %}
+                        <button type="submit" name="action" value="continue" class="btn btn-primary">Continue</button>
+                    {% else %}
+                        <span title="You need permission to add compliance rules."><button type="button" class="btn btn-primary" disabled>Continue</button></span>
+                    {% endif %}
+                </div>
+            </div>
         {% endif %}
-        <div class="row">
-            <div class="col-lg-6">
-                <div class="card mb-3">
-                    <div class="card-header"><strong>Native</strong> ({{ native|length }})</div>
-                    {% include "nautobot_golden_config_extension_yang/inc/path_matches.html" with matches=native %}
-                </div>
-            </div>
-            <div class="col-lg-6">
-                <div class="card mb-3">
-                    <div class="card-header"><strong>OpenConfig</strong> ({{ openconfig|length }})</div>
-                    {% include "nautobot_golden_config_extension_yang/inc/path_matches.html" with matches=openconfig %}
-                </div>
-            </div>
-        </div>
-    {% endif %}
+    </form>
 {% endblock content %}

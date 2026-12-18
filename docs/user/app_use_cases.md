@@ -20,13 +20,13 @@ In v1 a platform is either CLI or YANG: all of its rules are CLI rules, or all a
 
 ## Discovering YANG Schemas
 
-Run **Discover YANG Schemas** with devices, software versions, or both. For each software version it reads one device; with **Per device type**, one device of each device type, for hardware whose deviations differ. Devices use their device type's schema when there is one, else their software version's:
+Run **Discover YANG Schemas** with devices, software versions, or both, or click **Discover YANG Schema** on a software version. For each software version it reads one device; with **Per device type**, one device of each device type, for hardware whose deviations differ. Devices use their device type's schema when there is one, else their software version's:
 
 1. It asks gNMI, NETCONF and RESTCONF for the device's module inventory, and keeps the first that answers in that order. The device's Secrets Group provides the credentials, through nautobot-plugin-nornir.
-2. It fetches the source of the modules the platform's rules and the control catalog need, with their imports and deviations, and compiles them. A module the device cannot serve comes from an earlier run, if one stored it.
+2. It stores the source of every module the device serves and compiles the whole release. A module with the same name and revision as one already stored is not fetched again, since consecutive releases share most modules. A module the device cannot serve comes from an earlier run, if one stored it. Each config path of the release is stored with its kind, leaf type, defining module and description.
 3. It reads every rule path once, with a configuration Get, and records whether the device returned data there.
 
-The job only reads from devices. Running it again for a version whose modules have not changed only reads the paths again; select **Force** to fetch and compile again anyway. Run it again after you add rules, so the new paths are verified.
+The job only reads from devices. Running it again for a version whose modules have not changed only reads the rule paths again; select **Force** to fetch every module, flag sources that changed without a new revision, and compile again. Run it again after you add rules, so the new paths are verified.
 
 To use a different protocol for some devices, set it in their config context:
 
@@ -40,7 +40,7 @@ Each Software Version gets a **YANG** tab:
 
 - **YANG Schemas**: the schemas discovered for the version, with the protocol, the protocols that answered and the compile status. **Select** picks the schema the rest of the tab describes.
 - **Rule Paths**: the status of each rule path from discovery: verified, empty, error or not in schema.
-- **Paths**: a tree of the schema's paths below the rule paths, with each node's kind and leaf type; nodes that are not configuration are marked. Use the search box to list every path of the schema containing a string.
+- **Config Paths**: every config path of the schema, 50 per page, with its kind, leaf type, module and description. The search box matches the path or the description; **Open in YANG Paths** opens the same paths in the **YANG Paths** list, which filters them by platform, software version, schema, module or kind.
 
 The **YANG Schemas** list under **Golden Config > YANG** has the same schemas for all platforms, with their modules, compile log and rule paths. Filter it by platform, software version, device type, **Has a device type** (only the per-device-type schemas, or only the general ones), protocol, compile status or the device discovery read.
 
@@ -50,7 +50,8 @@ The tab and the list show only the schemas you have permission to view; without 
 
 Before upgrading devices, open the current version's YANG schema, choose its **Upgrade Impact** tab, and pick the schema to compare with. The report shows:
 
-- **Catalog Controls**: for each control, whether its path is unchanged, changed (with the paths added, removed or changed in type below it), added, removed, or supported by neither version.
+- **Rule Paths**: for each path of the platform's rules, whether it is unchanged, changed (with the paths added, removed or changed in type below it), added, removed, or supported by neither version.
+- **Other Changes in the Rules' Modules**: config paths added, removed or changed in type outside the rule paths, in modules the rule paths use. These are often settings next to what you check today. The list shows the first 200.
 - **Same Revision, Different Source**: modules whose revision date is the same in both versions but whose source differs. Revision dates alone would hide these changes.
 - **Newly Deviated Modules**: deviations present only in the target.
 - **Affected Compliance Rules**: rules whose path is above or below a changed path. A rule whose paths do not parse is left out.
@@ -63,7 +64,7 @@ The report includes only the devices, rules and intended configurations you have
 A YANG rule is a standard Golden Config compliance rule on a YANG platform: config type **JSON**, **Custom Compliance** on, and one canonical path per line in **Config to Match**, such as `openconfig-system:system/ntp/servers`. There are two ways to get them, neither of which needs YANG knowledge:
 
 - **The control pack** (see below) creates a feature and a rule for every control the catalog maps.
-- **CLI-to-Path Finder** (**Golden Config > YANG > CLI-to-Path Finder**): choose a platform, then enter a CLI line, such as `set / system ntp server 192.0.2.1`, or keywords. Reviewed mappings come first, then matches from the platform's discovered schemas. Between equally relevant paths, verified ones and OpenConfig ones rank higher. **Create rule** opens Golden Config's compliance rule form filled in for that path.
+- **Add YANG Rule from CLI** (on **Golden Config > Compliance Rules**, or **Golden Config > YANG > CLI-to-Path Finder**): choose a platform and a compliance feature, then enter CLI lines, such as `set / system ssh-server mgmt timeout 600`, or keywords, one per line. Each line is matched against reviewed mappings and against the names and descriptions of the platform's config paths, so `idle timeout` finds a `timeout` leaf whose description says so. Paths in modules your rules already use rank first, then the most relevant, verified and OpenConfig ones. Each result shows its status on every discovered software version. Tick the paths, then **Continue** opens Golden Config's rule form with all of them in **Config to Match**. The button is disabled, with the reason, without permission to add compliance rules and view YANG schemas.
 
 When a rule on a YANG platform is saved, the app checks each path against the platform's schemas. A path that is not found is refused with the closest matching paths, and a list path that needs keys says so. Before the first discovery there is no schema, so nothing is checked.
 

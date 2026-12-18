@@ -1,4 +1,4 @@
-"""Models for Golden Config – YANG Extension (ADR-0044): one YANG schema per software version, and module sources."""
+"""Models for Golden Config – YANG Extension (ADR-0044, ADR-0048): one YANG schema per software version, its module sources and its config paths."""
 
 from functools import reduce
 from operator import or_
@@ -8,7 +8,8 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 from nautobot.apps.constants import CHARFIELD_MAX_LENGTH
-from nautobot.apps.models import PrimaryModel, extras_features
+from nautobot.apps.models import BaseModel, PrimaryModel, extras_features
+from yang_adapters.schema import PathInfo
 
 from nautobot_golden_config_extension_yang.choices import CompileStatusChoices, ProtocolChoices
 
@@ -46,8 +47,9 @@ class YangSchema(PrimaryModel):  # pylint: disable=too-many-ancestors
     """What one software version (optionally one device type on it) supports in YANG, as discovery found it.
 
     `modules` is the inventory advertised over `protocol`: one `{"name", "revision", "features", "deviations",
-    "import_only"}` entry per module, plus `"sha256"` on in-scope modules, whose source is a `YangModule`.
-    `path_status` maps each rule path to `{"status", "kind", "type", "detail", "checked"}`.
+    "import_only"}` entry per module, plus `"sha256"` on each module discovery stored a source for (a `YangModule`).
+    Submodules and other sources the device does not advertise are added as `{"name", "revision", "sha256"}`.
+    `path_status` maps each rule and catalog path to `{"status", "kind", "type", "detail", "checked"}`.
     """
 
     # A schema only describes its software version and device type; it goes with them.
@@ -67,7 +69,7 @@ class YangSchema(PrimaryModel):  # pylint: disable=too-many-ancestors
     )
     protocols = models.JSONField(default=list, blank=True, help_text="Every protocol that answered at discovery.")
     modules = models.JSONField(default=list, blank=True, help_text="The module inventory advertised over `protocol`.")
-    fingerprint = models.CharField(max_length=64, help_text="Hash of the module inventory and the in-scope sources.")
+    fingerprint = models.CharField(max_length=64, help_text="Hash of the module inventory and the module sources.")
     compile_status = models.CharField(max_length=20, choices=CompileStatusChoices, default=CompileStatusChoices.PENDING)
     compile_log = models.TextField(blank=True)
     missing_imports = models.JSONField(default=list, blank=True)
@@ -109,13 +111,13 @@ class YangSchema(PrimaryModel):  # pylint: disable=too-many-ancestors
 
     @property
     def module_keys(self) -> list[tuple[str, str, str]]:
-        """`(name, revision, sha256)` of each in-scope module."""
+        """`(name, revision, sha256)` of each module with a stored source."""
         return [
             (entry["name"], entry.get("revision", ""), entry["sha256"]) for entry in self.modules if "sha256" in entry
         ]
 
-    def in_scope_modules(self):
-        """Return the stored `YangModule` sources this schema compiles."""
+    def source_modules(self):
+        """Return the stored `YangModule` sources this schema compiles: every source discovery stored for it."""
         keys = self.module_keys
         if not keys:
             return YangModule.objects.none()
@@ -123,7 +125,50 @@ class YangSchema(PrimaryModel):  # pylint: disable=too-many-ancestors
             reduce(or_, (Q(name=name, revision=revision, sha256=sha256) for name, revision, sha256 in keys))
         )
 
+    def path_index(self) -> dict[str, PathInfo]:
+        """Return the schema's config paths from its `YangPath` rows, keyed by path; one query."""
+        return {
+            path: PathInfo(path, kind, True, type_ or None, module, description)
+            for path, kind, type_, module, description in self.paths.values_list(
+                "path", "kind", "type", "module", "description"
+            )
+        }
+
     @property
     def features(self) -> set[str]:
         """Every feature the device reported, for compiling."""
         return {feature for entry in self.modules for feature in entry.get("features", ())}
+
+
+# Paths are stored without list keys. The longest SR Linux 26.7 config path is 262 characters; MySQL limits
+# an index to 3072 bytes (768 four-byte characters), which the unique index below must fit in with the schema ID.
+PATH_MAX_LENGTH = 512
+
+
+@extras_features("graphql")
+class YangPath(BaseModel):
+    """One config node of a schema's release, as discovery indexed it (ADR-0048).
+
+    Discovery replaces a schema's rows whenever its fingerprint changes, so nothing may link to a row; anything a
+    user records about a path lives on Golden Config's rules.
+    """
+
+    yang_schema = models.ForeignKey(to=YangSchema, on_delete=models.CASCADE, related_name="paths")
+    path = models.CharField(max_length=PATH_MAX_LENGTH, db_index=True, help_text="Canonical path without list keys.")
+    kind = models.CharField(max_length=20, help_text="YANG keyword: container, list, leaf or leaf-list.")
+    type = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True, help_text="Leaf type.")
+    module = models.CharField(max_length=CHARFIELD_MAX_LENGTH, help_text="The module that defines the node.")
+    description = models.TextField(blank=True)
+
+    natural_key_field_names = ["yang_schema", "path"]
+
+    class Meta:
+        """Meta class."""
+
+        ordering = ["yang_schema", "path"]
+        unique_together = [["yang_schema", "path"]]
+        verbose_name = "YANG path"
+
+    def __str__(self):
+        """Return the path."""
+        return self.path

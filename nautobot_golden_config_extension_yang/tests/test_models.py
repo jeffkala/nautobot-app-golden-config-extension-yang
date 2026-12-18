@@ -45,14 +45,40 @@ class TestYangSchema(ModelTestCases.BaseModelTestCase):
         self.assertEqual(str(duplicate), f"{version} ({device_type})")
         self.assertEqual(str(models.YangSchema.objects.get(software_version=version, device_type=None)), str(version))
 
-    def test_in_scope_modules_are_the_entries_with_a_source(self):
+    def test_source_modules_are_the_entries_with_a_source(self):
         with_source, without_source = (
             models.YangSchema.objects.get(software_version__version=version, device_type=None)
             for version in ("26.7.2", "25.10.5")
         )
         self.assertQuerySetEqual(
-            with_source.in_scope_modules(), models.YangModule.objects.filter(name="srl_nokia-system")
+            with_source.source_modules(), models.YangModule.objects.filter(name="srl_nokia-system")
         )
-        self.assertFalse(without_source.in_scope_modules().exists())
+        self.assertFalse(without_source.source_modules().exists())
         with_source.modules[0]["features"] = ["timeout"]
         self.assertEqual(with_source.features, {"timeout"})
+
+
+class TestYangPath(ModelTestCases.BaseModelTestCase):
+    """Test YangPath."""
+
+    model = models.YangPath
+
+    @classmethod
+    def setUpTestData(cls):
+        fixtures.create_schemas()
+
+    def test_path_index_is_built_from_the_rows(self):
+        yang_schema = models.YangSchema.objects.get(software_version__version="26.7.2", device_type=None)
+        index = yang_schema.path_index()
+        leaf = index["srl_nokia-system:system/name0"]
+        self.assertEqual(
+            (leaf.kind, leaf.config, leaf.type, leaf.module, leaf.description),
+            ("leaf", True, "string", "srl_nokia-system", "Name 0 of the system."),
+        )
+        self.assertIsNone(index["srl_nokia-system:system"].type)
+
+    def test_paths_go_with_their_schema(self):
+        yang_schema = models.YangSchema.objects.get(software_version__version="26.7.2", device_type=None)
+        yang_schema.delete()
+        self.assertFalse(models.YangPath.objects.filter(yang_schema=yang_schema.pk).exists())
+        self.assertTrue(models.YangPath.objects.exists())

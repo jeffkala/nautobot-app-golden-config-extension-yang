@@ -1,6 +1,6 @@
 """API serializers for nautobot_golden_config_extension_yang."""
 
-from nautobot.apps.api import NautobotModelSerializer, TaggedModelSerializerMixin
+from nautobot.apps.api import BaseModelSerializer, NautobotModelSerializer, TaggedModelSerializerMixin
 
 from nautobot_golden_config_extension_yang import models
 
@@ -22,4 +22,14 @@ class YangSchemaSerializer(NautobotModelSerializer, TaggedModelSerializerMixin):
         """Meta attributes."""
 
         model = models.YangSchema
+        fields = "__all__"
+
+
+class YangPathSerializer(BaseModelSerializer):  # pylint: disable=too-many-ancestors
+    """YangPath serializer: read-only rows that discovery writes."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.YangPath
         fields = "__all__"

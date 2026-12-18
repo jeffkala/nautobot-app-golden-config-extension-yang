@@ -1,7 +1,7 @@
 """Forms for nautobot_golden_config_extension_yang."""
 
 from django import forms
-from nautobot.apps.constants import BOOLEAN_WITH_BLANK_CHOICES, CHARFIELD_MAX_LENGTH
+from nautobot.apps.constants import BOOLEAN_WITH_BLANK_CHOICES
 from nautobot.apps.forms import (
     BootstrapMixin,
     DynamicModelChoiceField,
@@ -12,6 +12,7 @@ from nautobot.apps.forms import (
     TagFilterField,
 )
 from nautobot.dcim.models import Device, DeviceType, Platform, SoftwareVersion
+from nautobot_golden_config.models import ComplianceFeature
 
 from nautobot_golden_config_extension_yang import choices, models
 
@@ -59,11 +60,41 @@ class YangSchemaFilterForm(NautobotFilterForm):  # pylint: disable=too-many-ance
 
 
 class CliPathFinderForm(BootstrapMixin, forms.Form):
-    """Find YANG paths for a CLI line or keywords on a platform."""
+    """Find YANG paths for CLI lines on a platform, to build one Golden Config rule (ADR-0049)."""
 
     platform = DynamicModelChoiceField(queryset=Platform.objects.all())
-    q = forms.CharField(
-        label="CLI line or keywords",
-        max_length=CHARFIELD_MAX_LENGTH,
-        help_text="For example `set / system ntp server 192.0.2.1` or `ntp server`.",
+    feature = DynamicModelChoiceField(
+        queryset=ComplianceFeature.objects.all(),
+        required=False,
+        label="Compliance feature",
+        help_text="The feature the new rule belongs to. Needed to continue to the rule form.",
     )
+    lines = forms.CharField(
+        label="CLI lines",
+        max_length=4000,
+        widget=forms.Textarea(attrs={"rows": 4}),
+        help_text="One CLI line or a few keywords per line, for example `set / system ssh-server mgmt timeout 600`.",
+    )
+
+    def clean_lines(self) -> list[str]:
+        """Return the non-empty lines."""
+        lines = [line.strip() for line in self.cleaned_data["lines"].splitlines() if line.strip()]
+        if not lines:
+            raise forms.ValidationError("Enter at least one CLI line.")
+        return lines
+
+
+class YangPathFilterForm(BootstrapMixin, forms.Form):
+    """Filter form for YangPath."""
+
+    model = models.YangPath
+    field_order = ["q", "platform", "software_version", "yang_schema", "module", "kind"]
+
+    q = forms.CharField(required=False, label="Search", help_text="Path or description contains.")
+    platform = DynamicModelMultipleChoiceField(queryset=Platform.objects.all(), to_field_name="name", required=False)
+    software_version = DynamicModelMultipleChoiceField(queryset=SoftwareVersion.objects.all(), required=False)
+    yang_schema = DynamicModelMultipleChoiceField(
+        queryset=models.YangSchema.objects.all(), required=False, label="YANG schema"
+    )
+    module = forms.CharField(required=False)
+    kind = forms.CharField(required=False)

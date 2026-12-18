@@ -39,6 +39,7 @@ class YangSchemaTable(BaseTable):
     protocol = ChoiceFieldColumn()
     compile_status = ChoiceFieldColumn()
     modules = tables.Column(verbose_name="Modules", orderable=False)
+    path_count = tables.Column(verbose_name="Config Paths")
     tags = TagColumn(url_name="plugins:nautobot_golden_config_extension_yang:yangschema_list")
     actions = ButtonsColumn(models.YangSchema, buttons=("changelog", "delete"))
 
@@ -54,6 +55,7 @@ class YangSchemaTable(BaseTable):
             "protocol",
             "protocols",
             "modules",
+            "path_count",
             "compile_status",
             "discovered_at",
             "discovered_from",
@@ -67,6 +69,7 @@ class YangSchemaTable(BaseTable):
             "device_type",
             "protocol",
             "modules",
+            "path_count",
             "compile_status",
             "discovered_at",
             "actions",
@@ -81,6 +84,21 @@ class YangSchemaTable(BaseTable):
         return ", ".join(value) or "—"
 
     def render_modules(self, value):
-        """Count the modules the device advertises, and those in scope."""
-        in_scope = sum(1 for entry in value if "sha256" in entry)
-        return f"{len(value)} ({in_scope} in scope)"
+        """Count the modules the device advertises; submodules and other sources it does not advertise are left out."""
+        return sum(1 for entry in value if "features" in entry)
+
+
+class YangPathTable(BaseTable):
+    # pylint: disable=R0903
+    """Table for YangPath."""
+
+    yang_schema = tables.Column(linkify=True, verbose_name="Schema")
+    path = tables.TemplateColumn(template_code='<a href="{{ record.get_absolute_url }}"><code>{{ value }}</code></a>')
+    description = tables.Column(attrs={"td": {"class": "text-wrap"}})
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.YangPath
+        fields = ("path", "kind", "type", "module", "description", "yang_schema")
+        default_columns = ("path", "kind", "type", "module", "yang_schema")

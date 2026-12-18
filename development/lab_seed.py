@@ -51,6 +51,7 @@ from nautobot.extras.models import (  # noqa: E402
     GitRepository,
     GraphQLQuery,
     Job,
+    JobButton,
     Role,
     ScheduledJob,
     Secret,
@@ -126,7 +127,7 @@ PACK_FEATURES_FILE = (
 )
 # The jobs of the lab flow (discover, back up, render, check, plan, deploy); Nautobot installs jobs disabled.
 LAB_JOBS = {
-    "nautobot_golden_config_extension_yang.jobs": ["DiscoverSchemas"],
+    "nautobot_golden_config_extension_yang.jobs": ["DiscoverSchemas", "DiscoverThisVersion"],
     "nautobot_golden_config.jobs": [
         "BackupJob",
         "IntendedJob",
@@ -269,6 +270,11 @@ def _enable_jobs():
             job.enabled = True
             job.validated_save()
             print(f"Enabled job: {job}")
+    # The app creates its discovery button disabled while the job is; the lab enables it with the job.
+    for button in JobButton.objects.filter(job__job_class_name="DiscoverThisVersion", enabled=False):
+        button.enabled = True
+        button.validated_save()
+        print(f"Enabled job button: {button}")
 
 
 def _create_approval_workflow():

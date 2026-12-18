@@ -1,8 +1,9 @@
-"""Discover the YANG schema of a software version from one of its devices (ADR-0044).
+"""Discover the YANG schema of a software version from one of its devices (ADR-0044, ADR-0048).
 
-Discovery asks each protocol for its module inventory, picks the preferred protocol that answered, fetches the
-sources of the modules the scope paths need, compiles them, and reads each scope path once to record whether
-the device has data there. Only the chosen protocol's inventory is stored.
+Discovery asks each protocol for its module inventory, picks the preferred protocol that answered, stores the source
+of every module the device serves, compiles the whole release, stores its config paths as `YangPath` rows, and reads
+each rule and catalog path once to record whether the device has data there. Only the chosen protocol's inventory
+is stored.
 """
 
 import hashlib
@@ -27,9 +28,8 @@ from yang_adapters.probe import has_data
 from yang_adapters.types import DiscoveredModule, DiscoveredModules
 
 from nautobot_golden_config_extension_yang.choices import CompileStatusChoices, PathStatusChoices, ProtocolChoices
-from nautobot_golden_config_extension_yang.compiled import using_schema
-from nautobot_golden_config_extension_yang.models import YangModule, YangSchema
-from nautobot_golden_config_extension_yang.rules import YangSetupError, scope_paths
+from nautobot_golden_config_extension_yang.models import PATH_MAX_LENGTH, YangModule, YangPath, YangSchema
+from nautobot_golden_config_extension_yang.rules import YangSetupError, checked_paths
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +126,16 @@ def _by_name(*module_lists: Iterable[DiscoveredModule]) -> dict[str, DiscoveredM
     return {module.name: module for module in sorted(modules, key=lambda module: not module.import_only)}
 
 
+def _unserved_note(names: list[str]) -> str:
+    """Log line for advertised modules without a source, naming the first few."""
+    shown = ", ".join(f"`{name}`" for name in names[:5])
+    more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+    return (
+        f"{len(names)} advertised module{'s' if len(names) != 1 else ''} without a source the device serves "
+        f"{'were' if len(names) != 1 else 'was'} left out; nothing else imports them: {shown}{more}."
+    )
+
+
 def _compile_status(missing_imports: list[str], errors: Iterable[str]) -> str:
     """A missing import also makes libyang reject the importing module, so it is reported as the cause."""
     if missing_imports:
@@ -160,9 +170,10 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
         per_device_type: bool = False,
         adapter_factory: Callable[[Device, str], object] = open_adapter,
     ):
-        """`force` re-fetches and recompiles even when the module inventory is unchanged.
+        """Set how discovery treats stored sources and which schema it stores.
 
-        `per_device_type` stores the schema for the device's software version and device type, for hardware whose
+        `force` fetches every source again, checks it against stored sources of the same revision, and recompiles
+        even when the module inventory is unchanged. `per_device_type` stores the schema for the device's software version and device type, for hardware whose
         deviations differ; otherwise the schema is the software version's.
         """
         self.logger = job_logger
@@ -173,17 +184,18 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
     def run(self, device: Device) -> DiscoveryOutcome:
         """Discover the schema of the device's software version from `device`.
 
-        The scope is the catalog's paths plus the paths of the platform's JSON rules (`rules.scope_paths`).
+        The paths read on the device are the catalog's paths plus the paths of the platform's JSON rules
+        (`rules.checked_paths`).
         """
         outcome = DiscoveryOutcome()
         inventories = self._inventories(device, outcome)
         if not inventories:
             return outcome
         protocol = next(protocol for protocol in PROTOCOL_PREFERENCE if protocol in inventories)
-        scope = self._parseable(scope_paths(device.platform), device)
-        if not scope:
+        checked = self._parseable(checked_paths(device.platform), device)
+        if not checked:
             self.logger.warning(
-                "No catalog or rule paths for network driver `%s`; only the module inventory is stored.",
+                "No catalog or rule paths for network driver `%s` to read on the device.",
                 device.platform.network_driver,
                 extra={"object": device},
             )
@@ -194,7 +206,7 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
                 adapters = {p: stack.enter_context(self.adapter_factory(device, p)) for p in source_protocols}
                 with transaction.atomic():
                     outcome.schema, outcome.created = self._store(
-                        device, protocol, inventories, outcome.answered, adapters, scope
+                        device, protocol, inventories, outcome.answered, adapters, checked
                     )
         # Device I/O raises transport-specific errors (gRPC, SSH, RPC); the job reports them per device.
         except Exception as error:  # pylint: disable=broad-exception-caught
@@ -227,9 +239,9 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
         inventories: dict[str, DiscoveredModules],
         answered: list[str],
         adapters: dict,
-        scope: list[str],
+        checked: list[str],
     ) -> tuple[YangSchema, bool]:
-        """Create or update the version's schema, then verify the scope paths on `device`."""
+        """Create or update the version's schema, then read the checked paths on `device`."""
         inventory = inventories[protocol]
         # gNMI reports no features or deviations; NETCONF on the same device does.
         reported = inventories.get(ProtocolChoices.NETCONF, inventory)
@@ -251,10 +263,10 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
         yang_schema.discovered_from = device
         yang_schema.discovered_at = timezone.now()
 
-        if not created and not self.force and self._unchanged(yang_schema, protocol, modules, scope):
+        if not created and not self.force and self._unchanged(yang_schema, protocol, modules):
             self.logger.info("%s: modules unchanged.", yang_schema, extra={"object": yang_schema})
             yang_schema.validated_save()
-            self._verify(yang_schema, adapters[protocol], scope)
+            self._verify(yang_schema, adapters[protocol], checked)
             return yang_schema, False
 
         fetched: dict[str, YangModule] = {}
@@ -267,31 +279,68 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
             fetched[name] = module
             return module.source
 
-        sources, missing = schema.closure(schema.scope_roots(scope, reported.modules), get_source)
+        # Every module the device advertises, and whatever those import or include that it does not advertise.
+        sources, missing = schema.closure([module.name for module in inventory.modules], get_source)
         yang_schema.protocol = protocol
         yang_schema.modules = self._with_sources(modules, fetched)
         hashes = sorted((name, module.sha256) for name, module in fetched.items())
         inventory_fingerprint = yang_discovery.fingerprint(inventory)
         yang_schema.fingerprint = hashlib.sha256(json.dumps([inventory_fingerprint, hashes]).encode()).hexdigest()
         features = {feature for module in reported.modules for feature in module.features}
+        # An advertised module that the device does not serve and nothing imports takes nothing else down with it:
+        # SR Linux advertises its operational `tools` modules but serves none of them.
+        imported = {name for source in sources.values() for name in schema.dependencies(source)}
+        unserved = sorted(missing - imported)
+        if unserved:
+            log.append(_unserved_note(unserved))
         with schema.compile_modules(sources, dict.fromkeys(sources, features)) as compiled:
-            yang_schema.missing_imports = sorted(missing | set(compiled.missing))
+            yang_schema.missing_imports = sorted((missing & imported) | set(compiled.missing))
             yang_schema.compile_status = _compile_status(yang_schema.missing_imports, compiled.errors)
             yang_schema.compile_log = "\n".join([*log, *compiled.warnings, *compiled.errors])
-            index = compiled.index()
+            config_nodes = [info for info in compiled.index().values() if info.config]
         yang_schema.validated_save()
+        path_count = self._store_paths(yang_schema, config_nodes)
         self.logger.info(
-            "%s %s over %s: %s modules, %s in scope, compile %s.",
+            "%s %s over %s: %s modules, %s sources, %s config paths, compile %s.",
             "Created" if created else "Updated",
             yang_schema,
             protocol,
             len(inventory.modules),
             len(fetched),
+            path_count,
             yang_schema.compile_status,
             extra={"object": yang_schema},
         )
-        self._verify(yang_schema, adapters[protocol], scope, index)
+        self._verify(yang_schema, adapters[protocol], checked)
         return yang_schema, created
+
+    def _store_paths(self, yang_schema: YangSchema, config_nodes: list[schema.PathInfo]) -> int:
+        """Replace the schema's `YangPath` rows with its config nodes; return how many were stored."""
+        too_long = [info.path for info in config_nodes if len(info.path) > PATH_MAX_LENGTH]
+        if too_long:
+            self.logger.warning(
+                "%s: left out %s paths longer than %s characters, starting with `%s`.",
+                yang_schema,
+                len(too_long),
+                PATH_MAX_LENGTH,
+                too_long[0],
+                extra={"object": yang_schema},
+            )
+        rows = [
+            YangPath(
+                yang_schema=yang_schema,
+                path=info.path,
+                kind=info.kind,
+                type=info.type or "",
+                module=info.module,
+                description=info.description,
+            )
+            for info in config_nodes
+            if len(info.path) <= PATH_MAX_LENGTH
+        ]
+        yang_schema.paths.all().delete()
+        YangPath.objects.bulk_create(rows, batch_size=1000)
+        return len(rows)
 
     @staticmethod
     def _module_entries(inventory: DiscoveredModules, reported: DiscoveredModules) -> list[dict]:
@@ -313,7 +362,7 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
 
     @staticmethod
     def _with_sources(entries: list[dict], fetched: dict[str, YangModule]) -> list[dict]:
-        """Mark the in-scope modules with their source's hash; submodules and other fetched modules are added."""
+        """Mark the modules with a stored source with its hash; submodules and other fetched modules are added."""
         result, used = [], set()
         for entry in entries:
             module = fetched.get(entry["name"])
@@ -329,10 +378,10 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
         )
         return result
 
-    def _parseable(self, scope: list[str], device: Device) -> list[str]:
-        """Return the scope paths that parse; a malformed rule path is logged and left out, not a failed run."""
+    def _parseable(self, checked: list[str], device: Device) -> list[str]:
+        """Return the checked paths that parse; a malformed rule path is logged and left out, not a failed run."""
         parseable = []
-        for path in scope:
+        for path in checked:
             try:
                 canonical_paths.parse(path)
             except canonical_paths.PathError as error:
@@ -341,10 +390,11 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
             parseable.append(path)
         return parseable
 
-    def _unchanged(self, yang_schema: YangSchema, protocol: str, modules: list[dict], scope: list[str]) -> bool:
-        """Return whether the stored schema has the same inventory and every module the scope needs.
+    @staticmethod
+    def _unchanged(yang_schema: YangSchema, protocol: str, modules: list[dict]) -> bool:
+        """Return whether the stored schema has the same inventory over the same protocol, and its paths.
 
-        A schema that lacks a module the scope now names (a new rule path) is rebuilt, so the module is fetched.
+        A schema stored before discovery kept paths (ADR-0048) has none, so it is rebuilt.
         """
         if yang_schema.protocol != protocol:
             return False
@@ -354,23 +404,20 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
             for entry in yang_schema.modules
             if "features" in entry
         ]
-        if stored != modules:
-            return False
-        advertised = {entry["name"] for entry in modules}
-        in_scope = {name for name, _, _ in yang_schema.module_keys}
-        needed = {segment.module for path in scope for segment in canonical_paths.parse(path)} & advertised
-        if not needed <= in_scope:
-            self.logger.info(
-                "%s: new paths need %s; fetching.",
-                yang_schema,
-                ", ".join(sorted(needed - in_scope)),
-                extra={"object": yang_schema},
-            )
-            return False
-        return True
+        return stored == modules and yang_schema.paths.exists()
 
     def _source(self, adapters: dict, name: str, revision: str | None, log: list[str]) -> YangModule | None:
-        """Return the module with source for `name`: fetched from the device, else one an earlier run stored."""
+        """Return the module with source for `name`: stored, fetched, or a stored fallback.
+
+        A stored source of the same revision comes first, then the device, then any stored revision when the device
+        does not serve the module. Unless `force` is set, a stored source of the same name and revision is used without fetching it, because
+        consecutive releases share most of their modules. Only a fetch can find a source changed without a new
+        revision, so `force` fetches every module and checks it against the stored ones.
+        """
+        if revision and not self.force:
+            stored = YangModule.objects.filter(name=name, revision=revision).order_by("-created").first()
+            if stored is not None:
+                return stored
         text = None
         for adapter in adapters.values():
             text = adapter.fetch_schema(name, revision)
@@ -393,20 +440,21 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
                 self.logger.warning(message, extra={"object": module})
         return module
 
-    def _verify(self, yang_schema: YangSchema, adapter, scope: list[str], index: dict | None = None) -> None:
-        """Read each scope path through `adapter` and store what was there."""
-        if index is None:
-            with using_schema(yang_schema) as compiled:
-                index = compiled.index()
+    def _verify(self, yang_schema: YangSchema, adapter, checked: list[str]) -> None:
+        """Read each checked path through `adapter` and store what was there."""
+        known = {
+            row.path: row
+            for row in yang_schema.paths.filter(path__in={canonical_paths.keyless(path) for path in checked})
+        }
         statuses = {}
         now = timezone.now().isoformat()
-        for path in scope:
-            info = index.get(canonical_paths.keyless(path))
+        for path in checked:
+            row = known.get(canonical_paths.keyless(path))
             entry = {"status": PathStatusChoices.NOT_IN_SCHEMA, "kind": "", "type": "", "detail": "", "checked": now}
-            if info is None:
-                entry["detail"] = f"{yang_schema} does not have this path."
+            if row is None:
+                entry["detail"] = f"{yang_schema} has no config node at this path."
             else:
-                entry.update(kind=info.kind, type=info.type or "")
+                entry.update(kind=row.kind, type=row.type)
                 try:
                     response = adapter.get_config([path])
                     entry["status"] = PathStatusChoices.VERIFIED if has_data(response) else PathStatusChoices.EMPTY
@@ -422,6 +470,6 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
         self.logger.info(
             "%s paths: %s.",
             yang_schema,
-            ", ".join(f"{count} {status}" for status, count in sorted(counts.items())) or "none in scope",
+            ", ".join(f"{count} {status}" for status, count in sorted(counts.items())) or "none to read",
             extra={"object": yang_schema},
         )
