@@ -1,1 +1,2 @@
-Fixed compiling vendor modules with an unknown escape in a multi-line string, such as Arista EOS's `openconfig-bgp-neighbor`, which made the whole schema fail.
+Fixed compiling vendor schemas that contradict themselves, such as Arista EOS's: an unknown escape in a multi-line string, a not-supported deviation of the node a leafref points to, and quoted import names no longer make the whole schema fail.
+Fixed discovery reusing another platform's stored copy of a module with the same revision, which compiled vendor-changed modules such as Arista's OpenConfig modules from the wrong source.

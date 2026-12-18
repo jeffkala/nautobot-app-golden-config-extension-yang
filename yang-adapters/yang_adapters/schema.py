@@ -13,8 +13,10 @@ import libyang
 
 DATA_NODES = (libyang.SNode.CONTAINER, libyang.SNode.LIST, libyang.SNode.LEAF, libyang.SNode.LEAFLIST)
 _DEPENDENCY = re.compile(r"(?<![\w.-])(?:import|include)\s+([\w.-]+)\s*[{;]")
-# Comments and quoted strings (descriptions) are removed first so their text cannot look like an import.
+# Comments and quoted strings (descriptions) are removed first so their text cannot look like an import. A quoted
+# single identifier is an argument, as in Arista's `import "openconfig-macsec" {`, so it is kept without its quotes.
 _NOISE = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'[^\']*\'', re.DOTALL)
+_IDENTIFIER = re.compile(r"[\w.-]+")
 
 
 _REVISION = re.compile(r"(?<![\w.-])revision\s+\"?(\d{4}-\d{2}-\d{2})\"?\s*[{;]")
@@ -39,7 +41,14 @@ def source_revision(source: str) -> str | None:
 
 def dependencies(source: str) -> set[str]:
     """Return the modules and submodules a YANG source imports or includes."""
-    return set(_DEPENDENCY.findall(_NOISE.sub(" ", source)))
+    return set(_DEPENDENCY.findall(_NOISE.sub(_strip_noise, source)))
+
+
+def _strip_noise(match: re.Match) -> str:
+    text = match.group(0)
+    if text[0] in "\"'" and _IDENTIFIER.fullmatch(text[1:-1]):
+        return text[1:-1]
+    return " "
 
 
 def closure(roots: Iterable[str], get_source: Callable[[str], str | None]) -> tuple[dict[str, str], set[str]]:
@@ -185,6 +194,15 @@ _UNKNOWN_ESCAPE = re.compile(
     r"Double-quoted string unknown special character .*?\(line (\d+)\): Parsing (?:sub)?module \"([\w.-]+)\" failed"
 )
 _ESCAPE = re.compile(r"\\(.)")
+# A `not-supported` deviation that removes the node a leafref elsewhere points to, as Arista EOS's notsupported
+# deviations do for `keychains` (referred to by openconfig-macsec) and several `state` containers.
+_DISABLED_LEAFREF = re.compile(
+    r'Not found node "([\w.-]+)" in path\.: Schema path: /[\w.-]+:(\S+?): Target of leafref "[\w.-]+" cannot be '
+    r"referenced because it is disabled"
+)
+_NOT_SUPPORTED = re.compile(
+    r"deviation\s+(\"[^\"]*\"|'[^']*'|[^\s{]+)\s*\{[^{}]*?deviate\s+[\"']?not-supported[\"']?\s*;[^{}]*\}"
+)
 # libyang compares a deviation's deleted default literally, so `"pfx:IDENTITY"` does not match the target's
 # equivalent `"IDENTITY"`. SR Linux's openconfig-srl-deviations has this; the rewrite keeps the meaning.
 _DEFAULT_MISMATCH = re.compile(
@@ -211,41 +229,122 @@ def compile_modules(
     use them. Submodules are compiled through their modules. Imports and includes resolve from `sources`
     only; unresolved names are returned in `missing`.
 
-    All modules are implemented first and compiled once, so load order does not matter. If libyang rejects
-    a module (for example a vendor deviation that does not match its target), that module is left out, the
-    rest is compiled again, and the module and reason are returned in `errors`. Two vendor defects are rewritten
-    instead, and reported in `warnings`: a deviation that deletes a prefixed default equal to the target's unprefixed
-    one, and an unknown escape in a double-quoted string, which keeps its backslash as YANG 1.0 tools read it.
+    All modules are implemented first and compiled once, so load order does not matter. When libyang rejects the
+    schema, three vendor defects are repaired in memory and reported in `warnings`, and the schema is compiled again:
+
+    - an unknown escape in a double-quoted string keeps its backslash, as YANG 1.0 tools read it;
+    - a `not-supported` deviation of the node a leafref points to is dropped, keeping the module's other deviations;
+    - a deviation that deletes a prefixed default equal to the target's unprefixed one is rewritten.
+
+    Any other rejected module (for example a vendor augment of a node that does not exist) is left out and the rest
+    is compiled again; the module and reason are returned in `errors`. A module that fails again after it was left
+    out is loaded by others that import it, directly or through other modules, so those are left out too. At most
+    `max_skipped` rejections are handled.
     """
     sources = dict(sources)
     names = [name for name in implement if name in sources and not is_submodule(sources[name])]
     skipped: dict[str, str] = {}
     warnings: list[str] = []
+    rejections = 0
     while True:
         context, missing = _new_context(sources)
         loaded = [name for name in names if name not in skipped]
         try:
             for name in loaded:
-                enabled = tuple(sorted(set(implement[name]) & defined_features(name, sources)))
-                context.load_module(name, enabled_features=enabled)
+                context.load_module(
+                    name, enabled_features=tuple(sorted(set(implement[name]) & defined_features(name, sources)))
+                )
             context.compile_schema()
         except libyang.LibyangError as error:
             context.destroy()
-            escaped = _rewrite_escapes(sources, str(error))
-            if escaped:
-                warnings.append(f"{escaped}: kept the backslash of an unknown escape in a double-quoted string")
+            repaired = _repair(sources, loaded, str(error))
+            if repaired:
+                warnings.append(repaired)
                 continue
-            culprit = next((m for p in _CULPRITS for m in p.findall(str(error)) if m in loaded), None)
-            if culprit and _rewrite_default(sources, culprit, str(error)):
-                warnings.append(f"{culprit}: rewrote a prefixed default in a `deviate delete` ({error})")
-                continue
-            if culprit is None or len(skipped) >= max_skipped:
+            reasons = _rejected(sources, loaded, str(error))
+            if not reasons or rejections >= max_skipped:
                 errors = [*(f"{name}: {reason}" for name, reason in skipped.items()), str(error)]
                 return CompiledSchema(_new_context({})[0], (), tuple(sorted(missing)), tuple(errors), tuple(warnings))
-            skipped[culprit] = str(error)
+            skipped.update(reasons)
+            rejections += 1
             continue
         errors = tuple(f"{name}: {reason}" for name, reason in skipped.items())
         return CompiledSchema(context, tuple(loaded), tuple(sorted(missing)), errors, tuple(warnings))
+
+
+def _repair(sources: dict[str, str], loaded: list[str], message: str) -> str | None:
+    """Rewrite a known vendor defect that libyang reports in `message`; return the warning, or `None`."""
+    escaped = _rewrite_escapes(sources, message)
+    if escaped:
+        return f"{escaped}: kept the backslash of an unknown escape in a double-quoted string"
+    restored = _drop_disabling_deviation(sources, loaded, message)
+    if restored:
+        return f"{restored}: dropped a not-supported deviation of the node a leafref points to"
+    culprit = _culprit(message, loaded)
+    if culprit and _rewrite_default(sources, culprit, message):
+        return f"{culprit}: rewrote a prefixed default in a `deviate delete` ({message})"
+    return None
+
+
+def _culprit(message: str, among: Iterable[str]) -> str | None:
+    return next((m for p in _CULPRITS for m in p.findall(message) if m in among), None)
+
+
+def _rejected(sources: dict[str, str], loaded: list[str], message: str) -> dict[str, str]:
+    """Return the modules to leave out for `message`, with why: its culprit, else the culprit's importers."""
+    culprit = _culprit(message, loaded)
+    if culprit is not None:
+        return {culprit: message}
+    failed = _culprit(message, sources)
+    importers = _importers(sources, failed, loaded) if failed else []
+    return {name: f"imports {failed}, which libyang rejects: {message}" for name in importers}
+
+
+def _segments(path: str) -> list[str]:
+    """Return a schema path's node names, without prefixes or list predicates."""
+    return [node.rpartition(":")[2] for node in re.sub(r"\[[^\]]*\]", "", path).strip("/").split("/") if node]
+
+
+def _drop_disabling_deviation(sources: dict[str, str], loaded: list[str], message: str) -> str | None:
+    """Drop the `not-supported` deviation that removed a leafref's target; return which, or `None`.
+
+    libyang names only the missing node and the leafref. A candidate deviation targets a node of that name, at the
+    top level or under the leafref's own top-level node; the one sharing the longest path with the leafref wins.
+    """
+    match = _DISABLED_LEAFREF.search(message)
+    if match is None:
+        return None
+    node, leaf = match.group(1), _segments(match.group(2))
+    best = None
+    for name in loaded:
+        for deviation in _NOT_SUPPORTED.finditer(sources[name]):
+            target = _segments(deviation.group(1).strip("\"'"))
+            if not target or target[-1] != node or target[0] not in (node, leaf[0]):
+                continue
+            shared = next((i for i, (a, b) in enumerate(zip(target, leaf, strict=False)) if a != b), len(target))
+            if best is None or shared > best[0]:
+                best = (shared, name, deviation)
+    if best is None:
+        return None
+    _, name, deviation = best
+    sources[name] = sources[name][: deviation.start()] + sources[name][deviation.end() :]
+    return f"{name} {deviation.group(1)}"
+
+
+def _importers(sources: Mapping[str, str], module: str, loaded: list[str]) -> list[str]:
+    """Return the `loaded` modules that import or include `module`, directly or through other modules."""
+    imported_by: dict[str, set[str]] = {}
+    for name, text in sources.items():
+        for dependency in dependencies(text):
+            imported_by.setdefault(dependency, set()).add(name)
+    found: set[str] = set()
+    pending = [module]
+    while pending:
+        for importer in imported_by.get(pending.pop(), ()):
+            if importer not in found:
+                found.add(importer)
+                pending.append(importer)
+    return [name for name in loaded if name in found]
 
 
 def _rewrite_escapes(sources: dict[str, str], message: str) -> str | None:

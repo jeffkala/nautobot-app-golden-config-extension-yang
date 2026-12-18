@@ -121,6 +121,16 @@ def representative_devices(devices: Iterable[Device], per_device_type: bool = Fa
     return list(chosen.values())
 
 
+def _platform_sources(platform) -> set[str]:
+    """Return the hashes of the module sources the platform's schemas use."""
+    return {
+        entry["sha256"]
+        for modules in YangSchema.objects.filter(software_version__platform=platform).values_list("modules", flat=True)
+        for entry in modules
+        if "sha256" in entry
+    }
+
+
 def _by_name(*module_lists: Iterable[DiscoveredModule]) -> dict[str, DiscoveredModule]:
     """Map module names to modules; an implemented revision wins over an import-only one of the same name."""
     modules = [module for modules in module_lists for module in modules]
@@ -272,9 +282,10 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
 
         fetched: dict[str, YangModule] = {}
         revisions = {name: module.revision for name, module in _by_name(inventory.modules, reported.modules).items()}
+        reusable = _platform_sources(device.platform)
 
         def get_source(name: str) -> str | None:
-            module = self._source(adapters, name, revisions.get(name), log)
+            module = self._source(adapters, name, revisions.get(name), log, reusable)
             if module is None:
                 return None
             fetched[name] = module
@@ -412,16 +423,21 @@ class SchemaDiscovery:  # pylint: disable=too-few-public-methods  # one entry po
         ]
         return stored == modules and yang_schema.paths.exists()
 
-    def _source(self, adapters: dict, name: str, revision: str | None, log: list[str]) -> YangModule | None:
+    def _source(  # pylint: disable=too-many-arguments  # one module's lookup, with the platform's stored sources
+        self, adapters: dict, name: str, revision: str | None, log: list[str], reusable: set[str]
+    ) -> YangModule | None:
         """Return the module with source for `name`: stored, fetched, or a stored fallback.
 
         A stored source of the same revision comes first, then the device, then any stored revision when the device
-        does not serve the module. Unless `force` is set, a stored source of the same name and revision is used without fetching it, because
-        consecutive releases share most of their modules. Only a fetch can find a source changed without a new
+        does not serve the module. Unless `force` is set, a stored source of the same name and revision that a schema
+        of the same platform uses (`reusable`, by hash) is used without fetching it, because consecutive releases
+        share most of their modules. Another platform's copy is not reused: vendors change modules such as
+        OpenConfig's without changing their revision. Only a fetch can find a source changed without a new
         revision, so `force` fetches every module and checks it against the stored ones.
         """
         if revision and not self.force:
-            stored = YangModule.objects.filter(name=name, revision=revision).order_by("-created").first()
+            stored = YangModule.objects.filter(name=name, revision=revision, sha256__in=reusable)
+            stored = stored.order_by("-created").first()
             if stored is not None:
                 return stored
         text = None

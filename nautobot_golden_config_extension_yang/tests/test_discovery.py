@@ -6,7 +6,7 @@ from unittest import mock
 from django.conf import settings
 from django.test import override_settings
 from nautobot.apps.testing import TestCase
-from nautobot.dcim.models import Device
+from nautobot.dcim.models import Device, Platform, SoftwareVersion
 
 from nautobot_golden_config_extension_yang import choices, models, rules
 from nautobot_golden_config_extension_yang.discovery import SchemaDiscovery, open_adapter, representative_devices
@@ -166,6 +166,20 @@ class SchemaDiscoveryTest(TestCase):
         yang_schema = fixtures.discover(self.devices[1], changed).schema
         self.assertEqual(models.YangModule.objects.filter(name="lab-sys").count(), 1)
         self.assertNotIn("has the same revision", yang_schema.compile_log)
+
+    def test_another_platforms_source_of_the_same_revision_is_fetched_again(self):
+        fixtures.discover(self.devices[0])
+        other = self.devices[1]
+        other.platform = Platform.objects.create(name="Other OS", network_driver=other.platform.network_driver)
+        other.software_version = SoftwareVersion.objects.create(
+            platform=other.platform, version="9.0", status=other.software_version.status
+        )
+        other.save()
+        changed = fixtures.lab_sources(fixtures.SYSTEM.replace("uint8", "uint16"))
+        yang_schema = fixtures.discover(other, changed).schema
+        self.assertEqual(models.YangModule.objects.filter(name="lab-sys", revision="2024-01-01").count(), 2)
+        stored = {entry["name"]: entry["sha256"] for entry in yang_schema.modules if "sha256" in entry}
+        self.assertEqual(models.YangModule.objects.get(sha256=stored["lab-sys"]).source, changed["lab-sys"])
 
     def test_force_flags_same_revision_with_different_source(self):
         fixtures.discover(self.devices[0])

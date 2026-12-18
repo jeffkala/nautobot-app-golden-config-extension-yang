@@ -65,6 +65,13 @@ class TestDependencies(unittest.TestCase):
         source = "module m { import a { prefix a; }\n  include b;\n  // import c { prefix c; }\n }"
         self.assertEqual(schema.dependencies(source), {"a", "b"})
 
+    def test_quoted_import_and_include_arguments(self):
+        # As Arista EOS writes them; a description that reads like an import is still not one.
+        source = (
+            'module m { import "a" { prefix "a"; }\n  include \'b\';\n' '  description "import c { prefix c; }";\n }'
+        )
+        self.assertEqual(schema.dependencies(source), {"a", "b"})
+
     def test_closure_reports_missing(self):
         sources, missing = schema.closure(["lab-ntp"], {"lab-ntp": AUG, "lab-sys": BASE}.get)
         self.assertEqual(set(sources), {"lab-ntp", "lab-sys"})
@@ -177,6 +184,55 @@ module lab-acl-dev {
                 ("lab-bgp-neighbor line 6: kept the backslash of an unknown escape in a double-quoted string",),
             )
             self.assertIn("lab-bgp:remote-port", compiled.index())
+
+    def test_not_supported_deviation_of_a_leafref_target_is_dropped(self):
+        # As Arista EOS: a deviation removes `keychains`, which macsec refers to; the module's other deviation stays.
+        keychain = (
+            'module lab-kc { namespace "urn:lab:kc"; prefix kc; '
+            "container keychains { leaf name { type string; } } container policies { leaf name { type string; } } }"
+        )
+        keychain_dev = """module lab-kc-dev {
+  namespace "urn:lab:kc-dev"; prefix kcd;
+  import "lab-kc" { prefix "kc"; }
+  deviation "/kc:keychains" { description "Not-supported deviation."; deviate "not-supported"; }
+  deviation "/kc:policies" { description "Not-supported deviation."; deviate "not-supported"; }
+}"""
+        macsec = (
+            'module lab-mac { namespace "urn:lab:mac"; prefix mac; import lab-kc { prefix kc; } '
+            'container macsec { leaf key-chain { type leafref { path "/kc:keychains/kc:name"; } } } }'
+        )
+        sources = {"lab-kc": keychain, "lab-kc-dev": keychain_dev, "lab-mac": macsec}
+        with schema.compile_modules(sources, dict.fromkeys(sources, ())) as compiled:
+            self.assertEqual((compiled.implemented, compiled.errors), (("lab-kc", "lab-kc-dev", "lab-mac"), ()))
+            self.assertEqual(
+                compiled.warnings,
+                ('lab-kc-dev "/kc:keychains": dropped a not-supported deviation of the node a leafref points to',),
+            )
+            index = compiled.index()
+            self.assertIn("lab-kc:keychains/name", index)
+            self.assertNotIn("lab-kc:policies/name", index)
+
+    def test_modules_importing_a_rejected_module_are_left_out(self):
+        # The leafref target is disabled by a feature, not a deviation, so the module holding the leafref is left
+        # out; a module deviating it would load it again, so that one is left out too.
+        keychain = (
+            'module lab-kc { namespace "urn:lab:kc"; prefix kc; feature keys; '
+            "container keychains { if-feature keys; leaf name { type string; } } }"
+        )
+        macsec = (
+            'module lab-mac { namespace "urn:lab:mac"; prefix mac; import lab-kc { prefix kc; } '
+            'container macsec { leaf key-chain { type leafref { path "/kc:keychains/kc:name"; } } '
+            "leaf enabled { type boolean; } } }"
+        )
+        macsec_dev = (
+            'module lab-mac-dev { namespace "urn:lab:mac-dev"; prefix macd; import lab-mac { prefix mac; } '
+            'deviation "/mac:macsec/mac:enabled" { deviate not-supported; } }'
+        )
+        sources = {"lab-kc": keychain, "lab-mac": macsec, "lab-mac-dev": macsec_dev}
+        with schema.compile_modules(sources, dict.fromkeys(sources, ())) as compiled:
+            self.assertEqual(compiled.implemented, ("lab-kc",))
+            self.assertEqual([error.split(":")[0] for error in compiled.errors], ["lab-mac", "lab-mac-dev"])
+            self.assertTrue(compiled.errors[1].startswith("lab-mac-dev: imports lab-mac, which libyang rejects"))
 
     def test_rejected_module_is_left_out_and_reported(self):
         bad = 'module lab-bad { namespace "urn:lab:bad"; prefix bad; import lab-sys { prefix sys; } deviation "/sys:system/sys:nope" { deviate not-supported; } }'
