@@ -29,7 +29,7 @@ include = [
 [tool.poetry.dependencies]
 python = ">=3.11,<3.15"
 # Used for local development
-nautobot = ">=3.2.11,<4.0.0"
+nautobot = ">=3.3.0,<4.0.0"
 nautobot-golden-config = ">=3.1.0,<4.0.0"
 nautobot-plugin-nornir = ">=3.4.0,<4.0.0"
 yang-adapters = { path = "yang-adapters", develop = true }

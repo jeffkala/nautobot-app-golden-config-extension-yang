@@ -7331,4 +7331,4 @@ all = []
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.15"
-content-hash = "0682e342b7faac768ca3cb4c8f37185f68c79d4599a58bded2057d69f11c0f4c"
+content-hash = "c1ed033c2f3ed4bed921c93c00d3dce622ec7a44e62a5f5fd04352cfc353f2d1"

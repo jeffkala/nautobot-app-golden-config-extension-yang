@@ -17,7 +17,7 @@ jobs:
     runs-on: "ubuntu-latest"
     env:
       INVOKE_NAUTOBOT_GOLDEN_CONFIG_EXTENSION_YANG_PYTHON_VER: "3.12"
-      INVOKE_NAUTOBOT_GOLDEN_CONFIG_EXTENSION_YANG_NAUTOBOT_VER: "3.2.11"
+      INVOKE_NAUTOBOT_GOLDEN_CONFIG_EXTENSION_YANG_NAUTOBOT_VER: "3.3.0"
     steps:
       - name: "Check out repository code"
         uses: "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"  # v4
@@ -39,12 +39,12 @@ jobs:
           context: "./"
           push: false
           load: true
-          tags: "${{ env.APP_NAME }}/nautobot:3.2.11-py3.12"
+          tags: "${{ env.APP_NAME }}/nautobot:3.3.0-py3.12"
           file: "./development/Dockerfile"
-          cache-from: "type=gha,scope=3.2.11-py3.12"
-          cache-to: "type=gha,scope=3.2.11-py3.12"
+          cache-from: "type=gha,scope=3.3.0-py3.12"
+          cache-to: "type=gha,scope=3.3.0-py3.12"
           build-args: |
-            NAUTOBOT_VER=3.2.11
+            NAUTOBOT_VER=3.3.0
             PYTHON_VER=3.12
             CI=true
       - name: "Copy credentials"

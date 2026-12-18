@@ -1,6 +1,6 @@
 ---
 nautobot_golden_config_extension_yang:
-  nautobot_ver: "3.2.11"
+  nautobot_ver: "3.3.0"
   python_ver: "3.12"
   # local: false
   # ephemeral_ports: false

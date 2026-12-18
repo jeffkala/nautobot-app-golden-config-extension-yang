@@ -63,7 +63,7 @@ namespace = Collection("nautobot_golden_config_extension_yang")
 namespace.configure(
     {
         "nautobot_golden_config_extension_yang": {
-            "nautobot_ver": "3.2.11",
+            "nautobot_ver": "3.3.0",
             "project_name": "golden-config-extension-yang",
             "python_ver": "3.12",
             "local": False,

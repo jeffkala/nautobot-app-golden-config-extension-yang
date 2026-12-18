@@ -4,7 +4,7 @@ Here you will find detailed instructions on how to **install** and **configure**
 
 ## Prerequisites
 
-- The app is compatible with Nautobot 3.2.11 and higher, on Python 3.11 and higher.
+- The app is compatible with Nautobot 3.3.0 and higher, on Python 3.11 and higher.
 - [Golden Config](https://docs.nautobot.com/projects/golden-config/en/latest/) 3.1.0 or higher and [nautobot-plugin-nornir](https://docs.nautobot.com/projects/plugin-nornir/en/latest/) 3.4.0 or higher must be installed and enabled.
 - The libyang C library 3.x and its headers must be installed on every Nautobot host before installing the app (Debian/Ubuntu: `apt install libyang-dev`).
 - Databases supported: PostgreSQL, MySQL

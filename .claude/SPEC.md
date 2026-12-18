@@ -4,7 +4,7 @@ Status: Draft v0.9 · Owner: TBD · Last updated: 2026-12-17
 
 **Must-haves (ADR-0011):** the operator problems reported in RFC 9968 (IAB NEMOPS workshop, May 2026) are v1 requirements, listed as MH-1 to MH-9 in section 15. A phase is not done until its must-have acceptance tests pass.
 
-**Minimum versions:** Nautobot **3.2.11** · Python **3.11**
+**Minimum versions:** Nautobot **3.3.0** (raised from 3.2.11 by ADR-0050) · Python **3.11**
 
 **Naming (ADR-0010):**
 
@@ -18,7 +18,7 @@ Status: Draft v0.9 · Owner: TBD · Last updated: 2026-12-17
 | Lab test gate | `GC_EXTENSION_YANG_LAB=1` |
 | Repo | Single repo `jeffkala/nautobot-app-golden-config-extension-yang`; library in `yang-adapters/` subfolder (ADR-0012) |
 
-**Cookiecutter inputs:** GitHub org `jeffkala` · author `Jeff Kala` · email `jeff.l.kala@gmail.com` · license `Apache-2.0` · app name/slug per the naming table · min Nautobot `3.2.11`.
+**Cookiecutter inputs:** GitHub org `jeffkala` · author `Jeff Kala` · email `jeff.l.kala@gmail.com` · license `Apache-2.0` · app name/slug per the naming table · min Nautobot `3.3.0`.
 
 **Guiding principle (ADR-0042):** make YANG accessible to an organization: robust, but never overwhelming. A Golden Config user recognizes every workflow, and a new model, page, job or setting is built only when it names a user problem GC cannot solve.
 
@@ -72,7 +72,7 @@ yang-adapters (plain Python, no Django)
 ├── paths.py         canonical path <-> XPath / gNMI path / RESTCONF URI
 └── diff.py          structured diff helpers
 
-nautobot-app-golden-config-extension-yang (Nautobot 3.x app, min 3.2.11)
+nautobot-app-golden-config-extension-yang (Nautobot 3.x app, min 3.3.0)
 ├── models.py        YangSchema, YangModule
 ├── jobs.py          Discover YANG Schemas (discovery + rule path verification)
 ├── dispatcher.py    GC custom dispatcher: get_config (structured backup), merge_config (push)
@@ -83,7 +83,7 @@ nautobot-app-golden-config-extension-yang (Nautobot 3.x app, min 3.2.11)
 └── api/, ui/, filters, GraphQL
 ```
 
-Dependencies: Python >= 3.11, Nautobot >= 3.2.11 (SoftwareVersion in core), `nautobot-golden-config` (released versions only), `nautobot-plugin-nornir` (inventory, credentials via Secrets Groups, threading), `libyang` (CESNET Python bindings), `pygnmi`, `ncclient`.
+Dependencies: Python >= 3.11, Nautobot >= 3.3.0 (SoftwareVersion in core), `nautobot-golden-config` (released versions only), `nautobot-plugin-nornir` (inventory, credentials via Secrets Groups, threading), `libyang` (CESNET Python bindings), `pygnmi`, `ncclient`.
 
 ## 5. Data models (Nautobot app)
 
@@ -221,7 +221,7 @@ ADR-0008 items, starting with path matching for JSON rules, per-rule config type
 
 ### Phase 0 — Scaffolding
 - Review the available NTC Nautobot skills **before** scaffolding and follow their best practices throughout (app structure, models, jobs, UI, API, testing). List the skills used in `CLAUDE.md`.
-- Create `nautobot-app-golden-config-extension-yang` with the **`ntc-claude` skill** (new Nautobot app workflow), targeting Nautobot >= 3.2.11 and Python >= 3.11. The result must match the public template `nautobot/cookiecutter-nautobot-app` (`nautobot-app/`) as closely as possible (section 14.0).
+- Create `nautobot-app-golden-config-extension-yang` with the **`ntc-claude` skill** (new Nautobot app workflow), targeting Nautobot >= 3.3.0 and Python >= 3.11. The result must match the public template `nautobot/cookiecutter-nautobot-app` (`nautobot-app/`) as closely as possible (section 14.0).
 - Create `yang-adapters/` inside the app repo as a plain Python package with its own `pyproject.toml` (Python >= 3.11, no Django), added to the app as a Poetry path dependency. List it as an intended difference from the template in `docs/dev/arch_decision.md`.
 - Local dev stack (Nautobot + GC + nautobot-plugin-nornir) runs; CI runs unit tests.
 - Containerlab add-on per section 14 (SR Linux only).
@@ -301,7 +301,7 @@ Rework of Phases 1–4 after the first UAT review. The app is unreleased, so ini
 ## 13. Pre-build decisions (settle before Claude Code starts Phase 0)
 
 ### 13.1 Version pins
-- Python: **>= 3.11** · Nautobot: **>= 3.2.11** · Golden Config: `TBD` (minimum release supporting Nautobot 3.2.11) · nautobot-plugin-nornir: `TBD` (same). Claude Code reads the GC source at the pinned version.
+- Python: **>= 3.11** · Nautobot: **>= 3.3.0** · Golden Config: `TBD` (minimum release supporting Nautobot 3.3.0) · nautobot-plugin-nornir: `TBD` (same). Claude Code reads the GC source at the pinned version.
 
 ### 13.2 Lab platforms
 - Platform A (required, used in CI): Nokia SR Linux — image is freely pullable from `ghcr.io/nokia/srlinux`; gNMI-first, OpenConfig available. See section 14.
@@ -341,13 +341,13 @@ Reference: `https://github.com/nautobot/cookiecutter-nautobot-app/tree/main/naut
 
 - **Verify:** bake the template with the same inputs (app name, slug, min Nautobot version) and diff against the generated repo. Every difference is either removed or listed in `docs/dev/arch_decision.md`.
 - **Repo root:** keep the template's files: `.github/`, `changes/`, `development/`, `docs/`, `mkdocs.yml`, `pyproject.toml`, `tasks.py`, `invoke.example.yml`, `invoke.mysql.yml`, `.readthedocs.yaml`, `.yamllint.yml`, `.dockerignore`, `README.md`, `LICENSE`.
-- **pyproject:** keep the template's Poetry layout, dev dependencies, and tool config (ruff, pylint + pylint-nautobot, towncrier, coverage); only narrow `python` to `>=3.11` and set the Nautobot lower bound to `3.2.11`.
+- **pyproject:** keep the template's Poetry layout, dev dependencies, and tool config (ruff, pylint + pylint-nautobot, towncrier, coverage); only narrow `python` to `>=3.11` and set the Nautobot lower bound to `3.3.0`.
 - **Invoke tasks:** keep every template task and name unchanged (`build`, `start`, `stop`, `destroy`, `debug`, `cli`, `nbshell`, `makemigrations`, `migrate`, `docs`, `build-and-check-docs`, `generate-release-notes`, `ruff`, `pylint`, `autoformat`, `yamllint`, `markdownlint`, `djlint`, `check-migrations`, `unittest`, `unittest-coverage`, `tests`, `generate-app-config-schema`, `validate-app-config`, and the rest). Add lab tasks (14.2) to the same `tasks.py` collection using the template's patterns (context config, `docker_compose` helper, `is_truthy`). `invoke tests` stays the template's aggregate; lab tests are separate.
 - **Docker Compose:** keep `development/docker-compose.{base,redis,postgres,mysql,dev,ephemeral-ports}.yml`, `Dockerfile`, `nautobot_config.py`, env files. The lab file `development/docker-compose.clab.yml` is opt-in through the `compose_files` list in `invoke.yml`, the same way the template does MySQL. Default `compose_files` is unchanged.
 - **Docs (mkdocs, template nav):**
   - `docs/user/` — overview, getting started, use cases, FAQ, external interactions (gNMI/NETCONF devices, public YANG catalogs).
   - `docs/models/` — one page per app model.
-  - `docs/admin/` — install, upgrade, uninstall, compatibility matrix (Nautobot 3.2.11+, Python 3.11+, GC and nornir app minimums), release notes.
+  - `docs/admin/` — install, upgrade, uninstall, compatibility matrix (Nautobot 3.3.0+, Python 3.11+, GC and nornir app minimums), release notes.
   - `docs/dev/` — extending, contributing, `dev_environment.md` (document the lab add-on here), release checklist, code reference, **`arch_decision.md` holding the ADRs** from this project, and `prior_art.md` (research behind section 15; add it to the Developer Guide nav).
 - **Release notes:** towncrier fragments in `changes/` per the template; every PR adds a fragment.
 - **CI:** keep the template's `.github/workflows/` (ci, coverage, upstream_testing, prepare_release, release). Add the lab integration job as a separate workflow file instead of heavily modifying `ci.yml`.
@@ -416,7 +416,7 @@ Source: RFC 9968, "Report from the IAB Workshop on the Next Era of Network Manag
 ## 16. Execution rules for Claude Code
 
 - **One phase per session.** Finish the phase, open one PR against `develop`, report each acceptance criterion and must-have as pass/fail with evidence, then stop and wait for review. Do not start the next phase unprompted.
-- **Version pins:** at Phase 0, pick the newest Golden Config and nautobot-plugin-nornir releases that support Nautobot 3.2.11, the latest stable SR Linux tag, and one older major SR Linux tag (`SRL_TAG_PREVIOUS`). Record all pins and the reason in an ADR.
+- **Version pins:** at Phase 0, pick the newest Golden Config and nautobot-plugin-nornir releases that support Nautobot 3.3.0, the latest stable SR Linux tag, and one older major SR Linux tag (`SRL_TAG_PREVIOUS`). Record all pins and the reason in an ADR.
 - **SR Linux NETCONF:** check whether the pinned tags support a NETCONF server. If not, NETCONF tests are skipped with a clear reason and gNMI covers the lab; record this in the ADR.
 - **libyang:** confirm whether the Python `libyang` package bundles the C library; if not, install it in the template's `development/Dockerfile`. Confirm the dev image builds in Phase 0.
 - **Seed data:** Platform `network_driver` is `nokia_srl` (netutils); lab credentials come from a Nautobot Secrets Group backed by environment variables (`development/creds.env`, following the template's `creds.example.env` pattern).

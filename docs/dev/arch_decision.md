@@ -170,7 +170,7 @@ Draft PR nautobot/nautobot-app-golden-config#1185 explored items 1–3 as a `yan
 ---
 
 ## ADR-0015: Version pins for v1 development
-**Status:** Accepted
+**Status:** Accepted. The Nautobot pin is superseded by ADR-0050.
 
 **Context:** SPEC 13.1 and 16 ask for the newest Golden Config and nautobot-plugin-nornir releases that support Nautobot 3.2.11, the latest stable SR Linux tag, and one older SR Linux release. Checked on PyPI and ghcr.io on 2026-12-16.
 
@@ -257,7 +257,7 @@ Both SR Linux tags publish `linux/amd64` and `linux/arm64` images, so the lab ru
 ---
 
 ## ADR-0021: Intended differences from the cookiecutter template
-**Status:** Accepted
+**Status:** Accepted. The Nautobot version floor is superseded by ADR-0050.
 
 **Context:** SPEC 14.0 makes `nautobot/cookiecutter-nautobot-app` (`nautobot-app/`) the source of truth for layout. Verification: bake the template from this repo's `.cookiecutter.json` at the commit in ADR-0015 and diff against the repository.
 
@@ -701,8 +701,109 @@ Future items. Each needs a user problem the slimmer design cannot solve:
 - **Mixed CLI and YANG rules on one platform:** needs per-rule config types in Golden Config (ADR-0008 item 2), or a dispatcher that writes both a CLI and a JSON backup.
 - **Per-rule normalization:** ignored paths, keeping defaults, and a gNMI origin per rule. It is a candidate for Golden Config's pre-compare hook (ADR-0008 item 5).
 - **More than one protocol's schema per version:** needed only if operators read different paths over different protocols.
-- **Pruning module sources no schema uses:** deleting a schema, or rediscovering it with a different module set, leaves its `YangModule` rows. They are harmless, and discovery uses them as the fallback source when a device does not serve a module. Pruning would have to keep that fallback, and must not race a discovery run that has stored a module but not yet saved the schema that refers to it.
+- **Cleanup job:** a Nautobot job, "Clean Up YANG Data", that removes what no compliance rule and no device uses any longer:
+    - `path_status` entries for paths no compliance rule on the schema's platform names;
+    - schemas for a software version (or device type) that no device runs, only when the user asks for this, because Upgrade Impact compares against an older version's schema;
+    - `YangModule` rows that no remaining schema's `modules` refers to.
+
+  Deleting a schema, or rediscovering it with a different module set, leaves its `YangModule` rows today. Discovery uses those rows as the fallback source when a device does not serve a module, so the job keeps a module while any schema refers to it. It must not race a discovery run that has stored a module but not yet saved the schema that refers to it: it skips modules created after the job started, or takes the same lock discovery takes. It supports dry run, reports what it would remove, and logs counts and freed size. Change-log rows are left to Nautobot's Logs Cleanup job (`CHANGELOG_RETENTION`).
 - **Drift acceptance in Golden Config:** ADR-0008 item 7.
 - **Benchmark import for catalog authors:** turn a STIG XCCDF file (or a licensed CIS export) into a draft catalog, as ADR-0036 did. It would come back as a catalog-author command next to `invoke lab-map-controls`, or in the app if organizations build packs inside Nautobot without the repository.
+- **Checking intended configs before commit:** a check in the intended-config repository's CI that reads `YangPath` through the REST API (ADR-0048) and flags a rendered path the target release does not have, before Golden Config renders it. It would come back as an invoke task or script once teams ask for template checks.
 
 **Consequences:** The app has one job, one main model (`YangSchema`, plus stored module sources), the CLI-to-Path Finder and the Software Version YANG tab. Everything else is Golden Config.
+
+---
+
+## ADR-0048: Discovery stores the whole release; paths become rows
+
+**Status:** Proposed. Supersedes, once accepted, ADR-0044's scope and storage rules, and withdraws ADR-0047's "Module adoption" future item.
+
+**Context:** Discovery compiles only the modules that the catalog's paths and the platform's rule paths need (ADR-0044). Everything that searches the schema reads that compiled scope, so a user writing the first rule for a new area cannot find its paths until a rule already uses them:
+
+- the CLI-to-Path Finder's schema search;
+- the YANG tab's path browser;
+- the rule validator.
+
+A rule saved for a module outside the scope also needs discovery to run again before its backup works.
+
+Measured on the lab's `srl2` (SR Linux 26.7.2) with every module the device serves:
+
+| | Catalog and rule scope | Full inventory |
+| --- | --- | --- |
+| Modules with sources | 177 | 429 (75 advertised names are not served; none were needed) |
+| Source text | — | 7.4 MB raw, 1.06 MB gzip |
+| Fetch over NETCONF `get-schema` | — | 62 s |
+| Compile, then index | — | 1.4 s, then 0.7 s; no errors; no measurable memory growth |
+| Paths (config paths) | 4,633 | 12,700 (4,534) |
+| Config paths for BGP / OSPF / ACL | 375 / 0 / 92 | 1,034 / 127 / 278 |
+
+Fetching is the whole cost; compiling and indexing everything is cheap. The gNMI inventory reports no features on SR Linux (it reported 0 for `srl_nokia-features`), so features must come from NETCONF, as discovery already does. A compile with features taken from gNMI fails on `srl_nokia-routing-policy`.
+
+Storage is not a concern at this size. In the dev database on PostgreSQL, two schemas with their scoped sources take about 5 MB. Storing every source adds a few MB per release, less after deduplication: `srl1` and `srl2` share more than half their modules. Even 200 platform and software version pairs stay under a gigabyte. Change-log growth is left to Nautobot (3.3.0 adds pruning options) and is not a design input here.
+
+A Redis cache for sources that no rule uses was considered and rejected. The path index is small enough to store permanently, so caching it adds a miss case and saves nothing. Caching sources would only make a later step instant within the cache window, at the cost of a second storage tier whose expiry users can see.
+
+**Decision:**
+
+- **Discovery stores every source the device serves.** Every served module becomes a `YangModule` row, keyed by `(name, revision, sha256)` as today, so releases share unchanged modules. There is no scope and no adoption step: a Golden Config user thinks in rules and CLI, not in YANG modules, and the rules already say what matters.
+- **Discovery skips sources it already has.** A module whose name and revision are already stored is reused without fetching it, so a release that shares most modules with the previous one discovers quickly. A module without a revision is always fetched. The job's **Force** option fetches every source and runs the same-revision conflict check (`conflicting_revisions`). That check is the only way a source changed without a revision bump is found, so Force is how an operator asks for it.
+- **The whole release is compiled.** Backups, compliance, plan validation, normalization and Upgrade Impact compile every stored source of the schema with the features NETCONF reports. `scope_paths`, `scope_roots` and the closure walk are removed, and a rule saved for a new area works without discovering again. A module libyang rejects is recorded with its reason and left out; the rest of the schema still compiles (ADR-0044's compile status rules apply). The per-process cache of compiled schemas in `compiled.py` stays, as a documented exception to Nautobot's caching guidance: a libyang context is a C object that cannot be stored in Redis, entries are keyed by `(pk, fingerprint)` so they cannot go stale, and the LRU bound only limits memory.
+- **Config paths become `YangPath` rows.** One row per schema per config node (about 4,500 per SR Linux release) records the keyless path, node kind, leaf type, the defining module, and the node's YANG `description`. State nodes, RPCs, actions and notifications are not stored, because compliance and remediation cannot use them. `YangPath` is a light model on Nautobot's `BaseModel`: no change log, custom fields, tags or notes. Discovery replaces a schema's rows in bulk when its fingerprint changes, so nothing may link to a `YangPath` row; anything a user records lives on Golden Config's rules. It has a read-only list view with filters, a read-only REST API and GraphQL. Rows are deleted with their schema.
+- **The path index is read from `YangPath`.** The validator, the path browser and Upgrade Impact query rows instead of an index built from the compiled schema. `schema_index.py` and its hand-built cache key are removed. Which versions have a path is one query: `YangPath.objects.filter(path=...)`.
+- **The CLI helper scores in Python (ADR-0049).** It loads one schema's rows (one query) and scores them in Python, so ranking is the same on PostgreSQL and MySQL; database full-text search would be PostgreSQL-only. No cache is added at first. If measurement shows loading is slow, the loaded rows are cached in Django's cache under a key from `construct_cache_key()` that includes the schema fingerprint, following Nautobot's caching guidance.
+- **Upgrade Impact compares two schemas' rows.** It reports the rule paths first, then config paths added or removed in modules the platform's rules already use. "Modules the rules use" is derived from the rule paths at report time; nobody maintains it.
+- **The YANG tab shows rule status and paths.** The software version's YANG tab shows each rule path with its verified or empty status, then the version's `YangPath` rows with filters. That list is the path browser. The "Modules in scope" table is removed; the schema page keeps the full module inventory.
+- **Discovery runs from the software version page.** The app ships a `JobButtonReceiver`, "Discover This Version". It runs the discovery job for the software version the button was clicked on and picks a device the same way the job's **Software versions** input does. The app creates the Job Button for `dcim | software version` itself, from a `nautobot_database_ready` handler connected in its `NautobotAppConfig.ready()`. Nautobot's own handler, connected earlier by the core `extras` app, has created the receiver's `Job` row by then. The app creates the button only when no Job Button for the receiver exists, so an administrator can rename it, change its group or disable it; the signal fires after every `nautobot-server migrate` (including the one `post_upgrade` runs), so a deleted button comes back and the documented way to hide it is to disable it. The receiver job starts disabled, like every Nautobot job, and the getting-started guide's step that enables the app's jobs enables it too. Discovery never runs automatically when a device's version changes, so devices are only contacted when a user asks.
+
+**Consequences:**
+
+- The CLI helper, the path browser and the validator see every config path the release has, before any rule uses it.
+- Discovery of a new release takes about a minute longer on SR Linux, almost all of it fetching sources; later releases fetch only the modules that changed. A release whose fingerprint is unchanged is not fetched again.
+- Discovery's scope logic and the "discover again after adding a rule" step go away, so there is less code and one less failure a user can hit.
+- The database holds every source and about 4,500 path rows per release. Descriptions are most of each row's size. The cleanup job (ADR-0047) removes sources no schema uses and, on request, schemas for versions no device runs.
+- A source changed by the vendor without a revision bump is caught only by a Force run.
+- Open question for review: the row size with descriptions, which is to be measured when `YangPath` is built.
+
+---
+
+## ADR-0049: The CLI-to-Path Finder becomes a helper for creating rules
+
+**Status:** Proposed. Amends ADR-0046 (rules are created in Golden Config's form).
+
+**Context:** A Golden Config user who wants a YANG rule knows the CLI that configures the setting, not its YANG path. The CLI-to-Path Finder today is a separate tool: it lists candidate paths, and each **Create rule** button opens Golden Config's rule form for that one path. A control usually needs several leaves, such as an SSH timeout and an SSH enable flag, and the finder's schema search sees only the compiled scope (ADR-0044).
+
+Its matching is a keyword search, not a CLI parser:
+
+- reviewed mappings ship only for `nokia_srl`;
+- schema search matches the words of the CLI line against node names, so it works for any platform with a discovered schema, but it misses CLIs whose words differ from the YANG names. For example, `ip ssh idle-timeout 300` does not find `ssh-server/config/timeout`, although that leaf's YANG description is "Set the idle timeout in seconds on SSH connections".
+
+**Decision:**
+
+- **Start from Golden Config's rule list.** A `TemplateExtension` on `nautobot_golden_config.compliancerule` adds a list button, **Add YANG Rule from CLI**, to Golden Config's Compliance Rules page. It is shown disabled, with the reason, to users without `add_compliancerule`. The page also stays under **Golden Config > YANG**.
+- **One page builds one rule.** The user chooses the platform and the compliance feature, and enters one or more CLI lines. Candidate paths are grouped by CLI line and show their status on each software version. The user ticks the paths the rule should check. **Continue** opens Golden Config's rule form filled in with:
+    - the platform and feature;
+    - config type JSON and custom compliance on;
+    - **Config to Match** with every ticked path, one per line.
+
+  Golden Config's form still saves the rule, and the app's validator still checks it. The app adds no rule-creation code of its own.
+- **Search every config path (ADR-0048).** The helper scores the platform's `YangPath` rows on node names and descriptions, with names weighted higher. Paths in modules the platform's rules already use rank first; after that, today's ordering applies: relevance, then verified, then OpenConfig.
+- **Improve the matching for every platform:**
+    - split hyphenated words in the CLI line, as the path's node names already are;
+    - match singular and plural forms (`server` and `servers`);
+    - an optional synonym list per network driver in the catalog (for example `idle-timeout` and `timeout`).
+- **Reviewed mappings stay per network driver** (`catalog/mappings/<network_driver>.yml`). A new platform, such as Arista EOS, ships its mapping file with its dispatcher.
+
+**Consequences:** A user creates a multi-path YANG rule from CLI they already know, starting from Golden Config's own page, without learning YANG paths first. Golden Config stays the only place rules are saved. Description search finds leaves whose names differ from the CLI words, at the cost of storing descriptions on `YangPath`.
+
+---
+
+## ADR-0050: Minimum Nautobot version is 3.3.0
+
+**Status:** Accepted. Supersedes the Nautobot pin in ADR-0015 and the Nautobot version floor in ADR-0021.
+
+**Context:** ADR-0048 stores every module source a device serves, so discovery creates more `YangModule` rows than before, and each is change-logged. Nautobot 3.3.0 fixes change-log growth and adds options for pruning it. With 3.3.0 as the floor, the app leaves change-log size to Nautobot. Golden Config 3.1.0 and nautobot-plugin-nornir 3.4.0 both require `nautobot>=3.1.0,<4.0.0`, so neither blocks the change, and the lock file already resolves Nautobot 3.3.0.
+
+**Decision:** The app requires Nautobot `>=3.3.0,<4.0.0`. The floor is set in `pyproject.toml`, `tasks.py`, `invoke.example.yml`, `invoke.mysql.yml`, `development/Dockerfile`, the CI test matrices and the docs.
+
+**Consequences:** Installs on Nautobot 3.2.x must upgrade Nautobot before installing the app. The app does not trim what it writes to the change log.

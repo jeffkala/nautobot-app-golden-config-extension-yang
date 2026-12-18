@@ -8,7 +8,7 @@
 
 ## Repository layout
 Single repo (ADR-0012). The repo root is the Nautobot app, in the cookiecutter template layout.
-- `nautobot_golden_config_extension_yang/` — the Nautobot app package (min Nautobot 3.2.11), created with the `ntc-claude` skill. Depends on `yang-adapters`, `nautobot-golden-config`, `nautobot-plugin-nornir`.
+- `nautobot_golden_config_extension_yang/` — the Nautobot app package (min Nautobot 3.3.0), created with the `ntc-claude` skill. Depends on `yang-adapters`, `nautobot-golden-config`, `nautobot-plugin-nornir`.
 - `yang-adapters/` — plain Python library subfolder with its own `pyproject.toml` (no Django imports, ever), installed into the app as a Poetry path dependency. Protocol adapters, discovery, libyang schema/normalization, path translation, diff.
 - `lab/` — SR Linux containerlab topology (`topology.clab.yml`, 2 nodes, SR Linux tags pinned there as defaults; optional gitignored `lab/.env` overrides them, ADR-0022), startup configs.
 - `development/docker-compose.clab.yml` — compose add-on that runs containerlab as a container.
@@ -33,7 +33,7 @@ Single repo (ADR-0012). The repo root is the Nautobot app, in the cookiecutter t
 - Every PR adds a towncrier fragment in `changes/`. Docs changes go in the template's mkdocs nav sections; `invoke build-and-check-docs` must pass.
 
 ## Conventions
-- Python 3.11+ and Nautobot 3.2.11+ minimums; type hints everywhere; linting per the generated project config.
+- Python 3.11+ and Nautobot 3.3.0+ minimums; type hints everywhere; linting per the generated project config.
 - All device I/O goes through the `Adapter` protocol in `yang-adapters`. The Nautobot app never imports `pygnmi` or `ncclient` directly.
 - All structured data is normalized to RFC 7951 JSON via libyang before comparison or storage.
 - Credentials come from Nautobot Secrets Groups via nautobot-plugin-nornir. Never hard-code or log secrets.
