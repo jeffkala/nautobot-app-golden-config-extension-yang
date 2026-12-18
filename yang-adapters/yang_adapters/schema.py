@@ -178,6 +178,13 @@ def _path_info(node: libyang.SNode) -> PathInfo:
 _SUBMODULE = re.compile(r"^\s*submodule\s", re.MULTILINE)
 # libyang names the offending module in `from module "x"` when it can, else in the schema path.
 _CULPRITS = (re.compile(r'from module "([\w.-]+)"'), re.compile(r"Schema path: /([\w.-]+):"))
+# YANG 1.1 (RFC 7950 section 6.1.3) made an unknown escape such as `\u` in a double-quoted string an error; YANG 1.0
+# did not, and tools read it as a literal backslash. libyang rejects one on a continuation line of a multi-line string,
+# as in Arista EOS's `openconfig-bgp-neighbor`.
+_UNKNOWN_ESCAPE = re.compile(
+    r"Double-quoted string unknown special character .*?\(line (\d+)\): Parsing (?:sub)?module \"([\w.-]+)\" failed"
+)
+_ESCAPE = re.compile(r"\\(.)")
 # libyang compares a deviation's deleted default literally, so `"pfx:IDENTITY"` does not match the target's
 # equivalent `"IDENTITY"`. SR Linux's openconfig-srl-deviations has this; the rewrite keeps the meaning.
 _DEFAULT_MISMATCH = re.compile(
@@ -206,8 +213,9 @@ def compile_modules(
 
     All modules are implemented first and compiled once, so load order does not matter. If libyang rejects
     a module (for example a vendor deviation that does not match its target), that module is left out, the
-    rest is compiled again, and the module and reason are returned in `errors`. A deviation that deletes a
-    prefixed default equal to the target's unprefixed one is rewritten instead, and reported in `warnings`.
+    rest is compiled again, and the module and reason are returned in `errors`. Two vendor defects are rewritten
+    instead, and reported in `warnings`: a deviation that deletes a prefixed default equal to the target's unprefixed
+    one, and an unknown escape in a double-quoted string, which keeps its backslash as YANG 1.0 tools read it.
     """
     sources = dict(sources)
     names = [name for name in implement if name in sources and not is_submodule(sources[name])]
@@ -223,6 +231,10 @@ def compile_modules(
             context.compile_schema()
         except libyang.LibyangError as error:
             context.destroy()
+            escaped = _rewrite_escapes(sources, str(error))
+            if escaped:
+                warnings.append(f"{escaped}: kept the backslash of an unknown escape in a double-quoted string")
+                continue
             culprit = next((m for p in _CULPRITS for m in p.findall(str(error)) if m in loaded), None)
             if culprit and _rewrite_default(sources, culprit, str(error)):
                 warnings.append(f"{culprit}: rewrote a prefixed default in a `deviate delete` ({error})")
@@ -234,6 +246,24 @@ def compile_modules(
             continue
         errors = tuple(f"{name}: {reason}" for name, reason in skipped.items())
         return CompiledSchema(context, tuple(loaded), tuple(sorted(missing)), errors, tuple(warnings))
+
+
+def _rewrite_escapes(sources: dict[str, str], message: str) -> str | None:
+    """Double the backslash of each unknown escape on the line libyang names; return where, or `None`."""
+    match = _UNKNOWN_ESCAPE.search(message)
+    if match is None or match.group(2) not in sources:
+        return None
+    line_number, name = int(match.group(1)), match.group(2)
+    lines = sources[name].splitlines(keepends=True)
+    if not 0 < line_number <= len(lines):
+        return None
+    line = lines[line_number - 1]
+    fixed = _ESCAPE.sub(lambda m: m.group(0) if m.group(1) in 'nt"\\' else "\\\\" + m.group(1), line)
+    if fixed == line:
+        return None
+    lines[line_number - 1] = fixed
+    sources[name] = "".join(lines)
+    return f"{name} line {line_number}"
 
 
 def _rewrite_default(sources: dict[str, str], module: str, message: str) -> bool:

@@ -49,14 +49,16 @@ Two settings are optional:
 
 ## Step 2 – Discover the Schemas
 
-Open a Software Version and click **Discover YANG Schema**, or run the job **Discover YANG Schemas** for several software versions at once. For each version, discovery asks one device which YANG modules it supports and picks the protocol (gNMI, then NETCONF, then RESTCONF). It stores the source of every module the device serves, compiles the whole release and stores its config paths with their descriptions. It then reads every rule path once to check that the device returns data there.
+Open a Software Version and click **Discover YANG Schema**, or run the job **Discover YANG Schemas** for several software versions at once. For each version, discovery asks one device which YANG modules it supports and picks the protocol (gNMI, then NETCONF, then RESTCONF). It reads the module list in any of the standard forms: the YANG library (RFC 8525 or the older RFC 7895), or, over NETCONF, the modules the device lists when the session opens. It stores the source of every module the device serves, compiles the whole release and stores its config paths with their descriptions. It then reads every rule path once to check that the device returns data there.
 
 When it finishes, choose the version's **YANG** tab. It shows the schema, the status of each rule path and the release's config paths:
 
-- **verified**: the device returned configuration at the path.
-- **empty**: the path is valid, but nothing is configured there yet.
-- **error**: the device rejected the read; the reason is shown.
-- **not in schema**: this release does not have the path. On the lab, the older release has no `ntp-keys`.
+- **Configured**: the device returned configuration at the path.
+- **Not configured**: the release has the path, but nothing is configured there yet.
+- **Read failed**: the device rejected the read; the reason is shown.
+- **Not in release**: this release does not have the path. On the lab, the older release has no `ntp-keys`.
+
+The [YANG schema page](../models/yangschema.md#rule-path-status) explains each status, including **In release**.
 
 ## Step 3 – Run Golden Config
 

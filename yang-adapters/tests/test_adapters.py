@@ -7,6 +7,8 @@ from unittest import mock
 from ncclient.operations.rpc import RPCError
 from yang_adapters.adapters import Adapter, GnmiAdapter, NetconfAdapter
 
+from tests.test_discovery import HELLO, MODULES_STATE
+
 FIXTURES = Path(__file__).parent / "fixtures" / "srlinux" / "26.7.2"
 
 
@@ -91,6 +93,37 @@ class TestNetconfAdapter(unittest.TestCase):
         self.assertEqual(discovered.protocol, "netconf")
         self.assertIn("urn:ietf:params:netconf:capability:candidate:1.0", discovered.server_info["capabilities"])
         self.assertEqual(connect.call_args.kwargs["port"], 830)
+        self.assertEqual(discovered.server_info["inventory"], "yang-library")
+
+    @mock.patch("yang_adapters.adapters.netconf.manager.connect")
+    def test_discover_falls_back_to_modules_state(self, connect):
+        session = _netconf_session(["urn:ietf:params:netconf:base:1.1"])
+        session.get.side_effect = [RPCError(mock.MagicMock()), mock.Mock(data_xml=MODULES_STATE.decode())]
+        connect.return_value = session
+        discovered = self.adapter.discover()
+        self.assertEqual(discovered.server_info["inventory"], "modules-state")
+        self.assertEqual(len(discovered.modules), 3)
+        self.assertIn("modules-state", session.get.call_args.kwargs["filter"][1])
+
+    @mock.patch("yang_adapters.adapters.netconf.manager.connect")
+    def test_discover_falls_back_to_the_hello(self, connect):
+        session = _netconf_session(HELLO)
+        session.get.side_effect = RPCError(mock.MagicMock())
+        connect.return_value = session
+        discovered = self.adapter.discover()
+        self.assertEqual(discovered.server_info["inventory"], "hello")
+        self.assertIn("openconfig-interfaces", {module.name for module in discovered.modules})
+        self.assertEqual(session.get.call_count, 2)
+        # The namespaces for `get_config` filters come from the hello too.
+        self.assertEqual(self.adapter._namespaces["openconfig-system"], "http://openconfig.net/yang/system")
+
+    @mock.patch("yang_adapters.adapters.netconf.manager.connect")
+    def test_discover_without_any_inventory_says_so(self, connect):
+        session = _netconf_session(["urn:ietf:params:netconf:base:1.1"])
+        session.get.side_effect = RPCError(mock.MagicMock())
+        connect.return_value = session
+        with self.assertRaisesRegex(ValueError, "neither /yang-library nor /modules-state"):
+            self.adapter.discover()
 
     @mock.patch("yang_adapters.adapters.netconf.manager.connect")
     def test_get_config_discovers_namespaces_then_filters(self, connect):

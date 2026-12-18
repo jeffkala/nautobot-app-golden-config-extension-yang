@@ -147,7 +147,7 @@ Draft PR nautobot/nautobot-app-golden-config#1185 explored items 1–3 as a `yan
 ---
 
 ## ADR-0013: v1 lab and acceptance scope is SR Linux only
-**Status:** Accepted (final)
+**Status:** Accepted (final). Discovery is widened to every standard module inventory by ADR-0051.
 
 **Context:** Only SR Linux images are freely pullable. Cisco images need licenses, and several catalog controls (Telnet, exec-timeout, IP source-route) have no SR Linux equivalent.
 
@@ -808,3 +808,28 @@ Its matching is a keyword search, not a CLI parser:
 **Decision:** The app requires Nautobot `>=3.3.0,<4.0.0`. The floor is set in `pyproject.toml`, `tasks.py`, `invoke.example.yml`, `invoke.mysql.yml`, `development/Dockerfile`, the CI test matrices and the docs.
 
 **Consequences:** Installs on Nautobot 3.2.x must upgrade Nautobot before installing the app. The app does not trim what it writes to the change log.
+
+---
+
+## ADR-0051: Discovery reads every standard module inventory
+
+**Status:** Accepted. Widens ADR-0013 for discovery only; compliance, remediation, the catalog and the lab stay SR Linux only.
+
+**Context:** Discovery read the module inventory only from the RFC 8525 `/yang-library`, which SR Linux serves. A test against two non-lab devices showed that is not enough:
+
+- Arista EOS answered NETCONF on 830 but implements neither form of `ietf-yang-library`; its 251 modules are listed in the `<hello>` capabilities (RFC 6020 and RFC 7950 section 5.6.4).
+- Community SONiC answered RESTCONF on 443 with the RFC 7895 `/modules-state` only, in JSON whatever was asked, with a `schema` URL per module and submodule on the device.
+- Arista ships `openconfig-bgp-neighbor` with a `\u` escape on a continuation line of a multi-line description; libyang rejects it, which took down every module importing BGP.
+
+**Decision:**
+
+- NETCONF reads `/yang-library`, then `/modules-state`, then the `<hello>` module capabilities, using the first the server gives. SR Linux still answers the first.
+- RESTCONF reads `/yang-library`, then `/modules-state` when the server answers 400 or 404. A JSON reply is converted to the equivalent XML, so one parser reads either encoding.
+- RESTCONF serves module sources from the URL the library gives (`location` in RFC 8525, `schema` in RFC 7895), only when it is https on the device itself, so the device credentials go to no other host. Other URLs, such as SR Linux's `file:///` locations, are ignored.
+- Compiling keeps the backslash of an unknown escape in a double-quoted string, on the line libyang names, as YANG 1.0 tools read it. It is reported in the compile log as a warning, like ADR-0048's rewritten deviation default. Stored sources are not changed.
+- Ports stay the adapters' defaults (gNMI 57400, NETCONF 830, RESTCONF 443). A per-protocol port setting is a future item; SONiC's gNMI on 8080 is not reached until then.
+
+**Consequences:**
+
+- On the test devices, SONiC discovered over RESTCONF: 87 modules, 90 sources with the submodules, 1,010 config paths, compile ok. EOS discovered over NETCONF: 251 modules and 251 sources, but its schema does not compile. EOS's own modules contradict each other: `arista-keychain-notsupported-deviations` removes the `keychains` that `openconfig-macsec` refers to, and two Arista augments target nodes EOS's modules do not have. Compiling such a release is an open question, not part of this decision.
+- The inventory forms and the source URLs are covered by unit tests with RFC-form replies; there is no lab for EOS or SONiC (ADR-0013).

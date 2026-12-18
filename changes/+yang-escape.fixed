@@ -1,0 +1,1 @@
+Fixed compiling vendor modules with an unknown escape in a multi-line string, such as Arista EOS's `openconfig-bgp-neighbor`, which made the whole schema fail.

@@ -15,6 +15,7 @@ from yang_adapters.schema import CompiledSchema
 from yang_adapters.types import CanonicalPath, Change, DiscoveredModules, RawResponse, SetResult
 
 YANG_LIBRARY_FILTER = f'<yang-library xmlns="{YANG_LIBRARY_NS}"/>'
+MODULES_STATE_FILTER = f'<modules-state xmlns="{YANG_LIBRARY_NS}"/>'
 # Host key types to pin, most preferred first; any other type in the file comes after these.
 HOST_KEY_PREFERENCE = ("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521")
 
@@ -130,10 +131,34 @@ class NetconfAdapter:
         return manager.connect(**connect_args)
 
     def discover(self) -> DiscoveredModules:
-        """Return the running datastore's modules from `/yang-library`."""
+        """Return the running datastore's modules, from the first inventory form the server gives.
+
+        `/yang-library` (RFC 8525) first, then `/modules-state` (RFC 7895), then the module capabilities of the
+        `<hello>`, which servers without `ietf-yang-library`, such as Arista EOS, advertise instead.
+
+        Raises:
+            ValueError: When the server gives none of the three.
+        """
         with self._session() as session:
-            reply = session.get(filter=("subtree", YANG_LIBRARY_FILTER))
-            discovered = discovery.parse_yang_library(reply.data_xml, list(session.server_capabilities))
+            capabilities = list(session.server_capabilities)
+            discovered = None
+            for filter_, parse in (
+                (YANG_LIBRARY_FILTER, discovery.parse_yang_library),
+                (MODULES_STATE_FILTER, discovery.parse_modules_state),
+            ):
+                try:
+                    discovered = parse(session.get(filter=("subtree", filter_)).data_xml, capabilities)
+                    break
+                # The server rejects a library it does not implement, or answers with no data for it.
+                except (RPCError, ValueError):
+                    continue
+        if discovered is None:
+            try:
+                discovered = discovery.parse_netconf_hello(capabilities)
+            except ValueError as error:
+                raise ValueError(
+                    "The server answers neither /yang-library nor /modules-state, and its hello advertises no modules."
+                ) from error
         self._namespaces = {module.name: module.namespace for module in discovered.modules if module.namespace}
         return discovered
 

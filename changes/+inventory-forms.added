@@ -1,0 +1,1 @@
+Added discovery from devices without an RFC 8525 YANG library: the RFC 7895 module list over NETCONF and RESTCONF, the modules a NETCONF server lists when the session opens, JSON-only RESTCONF servers, and module sources from the device's own source URLs.

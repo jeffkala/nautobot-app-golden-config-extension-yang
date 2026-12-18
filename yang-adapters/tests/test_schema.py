@@ -157,6 +157,27 @@ module lab-acl-dev {
             self.assertEqual(compiled.errors, ())
             self.assertEqual(len(compiled.warnings), len(compiled.warnings[:1]))
 
+    def test_unknown_escape_in_a_submodule_keeps_its_backslash(self):
+        # As Arista EOS's openconfig-bgp-neighbor: libyang rejects `\u` on a continuation line of a multi-line string.
+        main = 'module lab-bgp { namespace "urn:lab:bgp"; prefix bgp; include lab-bgp-neighbor; }'
+        neighbor = r"""submodule lab-bgp-neighbor {
+  belongs-to lab-bgp { prefix bgp; }
+  leaf remote-port {
+    type uint16;
+    description "The port the peer uses, the configured port if this device initiated
+                 the connection or\u00a0a different TCP port";
+  }
+}
+"""
+        sources = {"lab-bgp": main, "lab-bgp-neighbor": neighbor}
+        with schema.compile_modules(sources, {"lab-bgp": []}) as compiled:
+            self.assertEqual((compiled.implemented, compiled.errors), (("lab-bgp",), ()))
+            self.assertEqual(
+                compiled.warnings,
+                ("lab-bgp-neighbor line 6: kept the backslash of an unknown escape in a double-quoted string",),
+            )
+            self.assertIn("lab-bgp:remote-port", compiled.index())
+
     def test_rejected_module_is_left_out_and_reported(self):
         bad = 'module lab-bad { namespace "urn:lab:bad"; prefix bad; import lab-sys { prefix sys; } deviation "/sys:system/sys:nope" { deviate not-supported; } }'
         sources = {**SOURCES, "lab-bad": bad}
